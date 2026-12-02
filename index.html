@@ -14995,6 +14995,10 @@ body.ws-app[data-current-screen="login"] #screen-login {
         </div>
 
 <button id="btn-back" class="hidden"><i class="fa-solid fa-chevron-left"></i> 처음으로</button>
+<!-- 관리자 모드에서만 보임 (body.ws-admin): 대여 취소 메뉴 -->
+<button id="btn-admin-menu" class="ws-admin-menu-btn" type="button" aria-label="관리자 메뉴"><i class="fa-solid fa-user-gear" aria-hidden="true"></i> 관리자</button>
+<!-- 휴대폰에 번호가 기억돼 있을 때만 보임 (body.ws-phone-saved): 다른 번호로 바꾸기 -->
+<button id="btn-phone-user" class="ws-phone-user-btn" type="button"><i class="fa-solid fa-circle-user" aria-hidden="true"></i> <span id="phone-user-name"></span><span class="ws-phone-user-sep">·</span>다른 번호로</button>
     </div>
 </div>
 
@@ -15642,6 +15646,7 @@ const CardApp = (function() {
             state.isAdminMode = true;
             state.adminSince = saved.since;
             state.adminTokenCache = saved.token;
+            syncAdminClass();
             try {
                 const result = await Api.call('validateAdminToken', saved.token);
                 if (!result || !result.ok) {
@@ -15649,6 +15654,7 @@ const CardApp = (function() {
                     state.adminSince = null;
                     state.adminTokenCache = null;
                     clearPersistedAdminMode();
+                    syncAdminClass();
                 }
             } catch(e) {
                 // 일시적인 오프라인 상태에서는 저장값을 지우지 않습니다.
@@ -15666,6 +15672,7 @@ const CardApp = (function() {
                     state.adminSince = saved.since;
                     state.adminTokenCache = String(result.adminToken);
                     persistAdminMode();
+                    syncAdminClass();
                 } else if (!result || !result.configurationError) {
                     clearPersistedAdminMode();
                 }
@@ -15693,8 +15700,13 @@ const CardApp = (function() {
             });
         } catch (e) {}
     }
+    // 관리자 모드일 때 body 에 ws-admin 을 달아 '관리자' 버튼(대여 취소 메뉴)을 보이게 한다
+    function syncAdminClass(){
+        try { document.body.classList.toggle('ws-admin', !!state.isAdminMode); } catch(e) {}
+    }
     function setAdminMode(on, token=null, options={}){
         state.isAdminMode = !!on;
+        syncAdminClass();
         if (state.isAdminMode) {
             const ts = state.adminSince || new Date().toISOString();
             state.adminSince = ts;
@@ -15855,6 +15867,76 @@ const CardApp = (function() {
                     clean.attachments = [];
                     return clean;
                 });
+        }
+    };
+    /* =========================================================
+    @SUBSECTION: JS_PHONE_MODE
+    선생님 휴대폰: 내 내선번호를 기억해서 다음부터 번호 화면 없이 바로 시작 + 특근매식 동행 추가.
+    행정실 키오스크(태블릿)·PC 에서는 아무 것도 하지 않는다.
+    테스트: 주소 끝에 ?phone=1 을 붙이면 PC 에서도 휴대폰처럼 동작.
+    ========================================================= */
+    const PhoneMode = {
+        KEY: 'ws_phone_user_v1',
+        RECENT_KEY: 'ws_phone_recent_companions_v1',
+        isPhone() {
+            try { if (/[?&]phone=1(?:&|$)/.test(location.search)) return true; } catch (e) {}
+            const ua = navigator.userAgent || '';
+            return /iPhone|iPod/.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua));
+        },
+        getSaved() {
+            try {
+                const v = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+                return v && /^\d{4}$/.test(String(v.extension || '')) ? v : null;
+            } catch (e) { return null; }
+        },
+        save(user) {
+            try {
+                localStorage.setItem(this.KEY, JSON.stringify({
+                    extension: String(user.extension || ''),
+                    name: String(user.name || ''),
+                    savedAt: new Date().toISOString()
+                }));
+            } catch (e) {}
+            this.syncClasses();
+        },
+        clear() {
+            try { localStorage.removeItem(this.KEY); } catch (e) {}
+            this.syncClasses();
+        },
+        canAuto() { return this.isPhone() && !!this.getSaved(); },
+        // body.ws-phone / ws-phone-saved: 휴대폰 전용 버튼('다른 번호로')과 '처음으로' 숨김을 CSS 로 처리
+        syncClasses() {
+            try {
+                const phone = this.isPhone();
+                const saved = phone ? this.getSaved() : null;
+                document.body.classList.toggle('ws-phone', phone);
+                document.body.classList.toggle('ws-phone-saved', !!saved);
+                const el = document.getElementById('phone-user-name');
+                if (el) el.textContent = saved ? saved.name : '';
+            } catch (e) {}
+        },
+        // 최근 함께한 사람 (최대 8명, 최근 순)
+        getRecent() {
+            try {
+                const v = JSON.parse(localStorage.getItem(this.RECENT_KEY) || '[]');
+                return Array.isArray(v) ? v.filter(x => x && /^\d{4}$/.test(String(x.extension || ''))) : [];
+            } catch (e) { return []; }
+        },
+        pushRecent(users) {
+            const seen = new Set();
+            const out = [];
+            (users || []).concat(this.getRecent()).forEach(u => {
+                const k = String(u && u.extension || '');
+                if (!k || seen.has(k)) return;
+                seen.add(k);
+                out.push({ extension: k, name: String(u.name || '') });
+            });
+            try { localStorage.setItem(this.RECENT_KEY, JSON.stringify(out.slice(0, 8))); } catch (e) {}
+        },
+        findUserByExt(ext) {
+            const k = String(ext || '').trim();
+            return (Array.isArray(state.allUsersData) ? state.allUsersData : [])
+                .find(u => String(u.extension || '').trim() === k) || null;
         }
     };
     /* =========================================================
@@ -16741,6 +16823,22 @@ const CardApp = (function() {
                 }
                 state.enteredUsers.push({ extension: ext, name: user.name, role: user.role });
             }
+            // 휴대폰에서 처음 로그인하면: 이 폰에서 기억할지 묻는다 (다음부터 번호 없이 바로 시작)
+            if (PhoneMode.isPhone() && !PhoneMode.getSaved() && state.enteredUsers[0]) {
+                await KeypadLogic.askRememberOnPhone(state.enteredUsers[0]);
+            }
+            await KeypadLogic.continueAfterUsers(loginStartedAt);
+            UIManager.startInactivityDetection();
+            } finally {
+                KeypadLogic._loginInFlight = false;
+                KeypadLogic.updateLoginPreviewAndActions();
+                // 위 로직 어디서 예외가 나더라도 방치 시 자동잠금 타이머는 항상 재가동되어야 합니다.
+                UIManager.startInactivityDetection();
+            }
+        },
+        /* 번호가 확정된 뒤(state.enteredUsers 가 채워진 뒤): 신원 확인 연출 → 내 카드 반납 화면 또는 카드 목록.
+           키패드 로그인(processLogin)과 휴대폰 자동 시작(phoneAutoLogin)이 같이 쓴다. */
+        async continueAfterUsers(loginStartedAt) {
             Utils.haptic([20, 40, 20]);
             KeypadLogic.clearTyping();
             {
@@ -16795,10 +16893,43 @@ const CardApp = (function() {
             state.activeDigitIndex = 0;
             KeypadLogic.renderDisplay();
             UIManager.startInactivityDetection();
+        },
+        /* 휴대폰: 처음 로그인했을 때 '이 폰에서 기억할까요?' */
+        async askRememberOnPhone(user) {
+            try {
+                const r = await Swal.fire({
+                    title: '이 휴대폰에서 기억할까요?',
+                    html: `<b>${Utils.esc(user.name || '')}</b> 선생님 (${Utils.esc(user.extension || '')})<br>다음부터는 번호를 누르지 않아도 바로 열려요.`,
+                    showCancelButton: true,
+                    confirmButtonText: '기억하기',
+                    cancelButtonText: '이번만',
+                    reverseButtons: true,
+                    heightAuto: false
+                });
+                if (r.isConfirmed) PhoneMode.save(user);
+            } catch (e) {}
+        },
+        /* 휴대폰에 기억된 선생님이면 번호 화면을 건너뛰고 바로 이어서 시작 (loading.js enterLoginScreen 에서 부름) */
+        async phoneAutoLogin() {
+            if (!PhoneMode.canAuto() || KeypadLogic._loginInFlight) return false;
+            if (state.currentScreen !== 'login' || state.enteredUsers.length) return false;
+            const saved = PhoneMode.getSaved();
+            PhoneMode.syncClasses();
+            KeypadLogic._loginInFlight = true;
+            try {
+                UIManager.stopInactivityDetection();
+                const user = await KeypadLogic.findUserWaitingForFresh(saved.extension);
+                if (!user) {
+                    PhoneMode.clear();
+                    Swal.fire({ icon: 'info', title: '번호를 다시 입력해 주세요', text: '이 휴대폰에 기억된 내선번호를 찾을 수 없어요.', heightAuto: false });
+                    return false;
+                }
+                state.enteredUsers = [{ extension: saved.extension, name: user.name, role: user.role }];
+                await KeypadLogic.continueAfterUsers(Date.now());
+                return true;
             } finally {
                 KeypadLogic._loginInFlight = false;
                 KeypadLogic.updateLoginPreviewAndActions();
-                // 위 로직 어디서 예외가 나더라도 방치 시 자동잠금 타이머는 항상 재가동되어야 합니다.
                 UIManager.startInactivityDetection();
             }
         },
@@ -16924,7 +17055,8 @@ const CardApp = (function() {
                 .split(',')
                 .map(x => x.trim())
                 .filter(Boolean)).size;
-            return Math.max(1, enteredExtCount || fromCardNames || 1);
+            // 휴대폰은 내 번호 하나만 기억하므로, 반납 화면에서는 카드에 등록된 인원이 더 크면 그걸 쓴다
+            return Math.max(1, enteredExtCount, fromCardNames);
         },
         renderCardButtonHTML: (card) => {
             const rawStatus = String(card.status || '').trim();
@@ -17548,6 +17680,103 @@ const CardApp = (function() {
             return wrap;
         },
         /* =========================================================
+        @SUBSECTION: JS_ADMIN_CANCEL_RENTAL
+        관리자 메뉴: 대여 취소 (신청만 하고 카드를 받아 가지 않은 경우).
+        관리자 모드에서만 내선번호 화면 오른쪽 위 '관리자' 버튼이 보인다.
+        서버(cancelRental)가 카드상태를 사용가능으로 되돌리고 시트1 의 그 대여 기록만 지운다.
+        영수증이 들어 있거나 반납 처리 중인 카드는 서버가 막는다.
+        ========================================================= */
+        getRentedCardsForAdmin() {
+            const norm = (s) => String(s || '').replace(/\s+/g, '');
+            return (Array.isArray(state.allCardData) ? state.allCardData : [])
+                .filter(c => ['사용중', '대여중', '신청중'].includes(norm(c.status)))
+                .sort((a, b) => String(a.id).localeCompare(String(b.id), 'ko', { numeric: true }));
+        },
+        async openAdminMenu() {
+            if (!state.isAdminMode) return;
+            const cards = CardLogic.getRentedCardsForAdmin();
+            const rows = cards.map(c => {
+                const raw = c.userInfo && c.userInfo.receiveDate ? String(c.userInfo.receiveDate) : '';
+                const date = raw ? raw.slice(5, 10).replace('-', '/') : '';
+                const who = c.userInfo && c.userInfo.userName ? String(c.userInfo.userName) : '';
+                const purpose = c.userInfo && c.userInfo.purpose ? String(c.userInfo.purpose) : '';
+                return `<div class="ws-admin-row">
+                    <div class="ws-admin-row-main">
+                        <b>${Utils.esc(c.displayName || c.id)}</b>
+                        <span>${Utils.esc([who, date && ('대여일 ' + date), purpose].filter(Boolean).join(' · '))}</span>
+                    </div>
+                    <button type="button" class="ws-admin-cancel-btn" data-card-id="${Utils.esc(c.id)}">대여 취소</button>
+                </div>`;
+            }).join('');
+            await Swal.fire({
+                title: '관리자 메뉴',
+                html: `<p class="ws-admin-lead">신청만 하고 카드를 받아 가지 않았을 때 대여를 취소해요.<br>영수증이 들어 있는 카드는 취소되지 않아요.</p>
+                       <div class="ws-admin-list">${rows || '<p class="ws-admin-empty">지금 대여 중인 카드가 없어요.</p>'}</div>`,
+                customClass: { popup: 'ws-admin-swal' },
+                showConfirmButton: false,
+                showCloseButton: true,
+                heightAuto: false,
+                didOpen: (popup) => {
+                    popup.querySelectorAll('.ws-admin-cancel-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            const card = cards.find(c => String(c.id) === btn.dataset.cardId);
+                            if (card) CardLogic.cancelRentalAsAdmin(card);
+                        });
+                    });
+                }
+            });
+        },
+        async cancelRentalAsAdmin(card) {
+            const who = card.userInfo && card.userInfo.userName ? String(card.userInfo.userName) : '';
+            const ok = await Swal.fire({
+                title: `${card.displayName || card.id} 대여를 취소할까요?`,
+                html: `${who ? `사용자: <b>${Utils.esc(who)}</b><br>` : ''}카드가 다시 <b>대여 가능</b>이 되고, 시트의 대여 기록이 지워져요.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: '대여 취소',
+                cancelButtonText: '닫기',
+                focusCancel: true,
+                heightAuto: false
+            });
+            if (!ok.isConfirmed) { CardLogic.openAdminMenu(); return; }
+
+            UIManager.setLoading(true, '대여 취소 중...');
+            let result = null;
+            try {
+                /* @SERVER_API_GROUP_ADMIN: 대여 취소 */
+                result = await Api.call('cancelRental', { adminToken: state.adminTokenCache || '', cardNumber: card.id });
+            } catch (e) {
+                UIManager.setLoading(false);
+                UIManager.handleServerError(e);
+                return;
+            }
+            UIManager.setLoading(false);
+
+            const err = result && result.error;
+            if (result && result.ok) {
+                await Swal.fire({ icon: 'success', title: '대여를 취소했어요', text: `${card.displayName || card.id}는 이제 대여 가능해요.`, timer: 1800, showConfirmButton: false, heightAuto: false });
+            } else if (err === 'HAS_RECEIPTS') {
+                await Swal.fire({ icon: 'info', title: '취소할 수 없어요', text: `영수증이 ${result.receiptCount || ''}장 들어 있어요. 실제로 쓴 카드라면 반납으로 처리해 주세요.`, heightAuto: false });
+            } else if (err === 'RETURN_IN_PROGRESS') {
+                await Swal.fire({ icon: 'info', title: '취소할 수 없어요', text: '지금 반납 처리 중인 카드예요.', heightAuto: false });
+            } else if (err === 'ADMIN_REQUIRED') {
+                setAdminMode(false, null, { silent: true });
+                await Swal.fire({ icon: 'warning', title: '관리자 모드가 끝났어요', text: '제목을 5번 눌러 관리자 PIN을 다시 입력해 주세요.', heightAuto: false });
+                return;
+            } else if (err === 'NOT_IN_USE') {
+                await Swal.fire({ icon: 'info', title: '이미 대여 가능한 카드예요', timer: 1600, showConfirmButton: false, heightAuto: false });
+            } else {
+                await Swal.fire({ icon: 'error', title: '취소하지 못했어요', text: String(err || '잠시 후 다시 시도해 주세요.'), heightAuto: false });
+            }
+
+            // 최신 카드 상태로 현황판·목록 다시 그리기
+            try {
+                const r = await Api.call('getInitialAppData');
+                SavedCartPrefetch.normalizeInitialPayload(r);
+                if (r && !r.error) applyFreshInitialData(r, 'admin-cancel');
+            } catch (e) { console.warn('[WS] refresh after cancel failed', e); }
+        },
+        /* =========================================================
         @SUBSECTION: JS_PURPOSE_RENT_FLOW
         카드 사용 목적 선택 오버레이와 대여 요청
         ========================================================= */
@@ -17584,8 +17813,11 @@ const CardApp = (function() {
                 const isOverseas = String(card.id || '').includes('해외') || String(card.name || '').includes('해외') || String(card.displayName || '').includes('해외');
                 const options = CardLogic.getPurposeOptions();
                 const isMobile = window.innerWidth < 768;
+                // 휴대폰: 특근매식일 때 '함께 가는 사람' 한 줄이 들어갈 자리만큼 카드를 조금 길게
+                const phoneCompanions = PhoneMode.isPhone();
+                const extraH = phoneCompanions ? 58 : 0;
                 const targetW = Math.min(isMobile ? window.innerWidth - 32 : 410, window.innerWidth - 28);
-                const targetH = isMobile ? Math.min(360, window.innerHeight - 72) : 340;
+                const targetH = isMobile ? Math.min(360 + extraH, window.innerHeight - 40) : 340 + extraH;
                 const targetLeft = (window.innerWidth - targetW) / 2;
                 const targetTop = Math.max(18, (window.innerHeight - targetH) / 2);
                 const targetCenterX = targetLeft + targetW / 2;
@@ -17633,6 +17865,11 @@ const CardApp = (function() {
                                 </button>
                             `).join('')}
                         </div>
+                        ${phoneCompanions ? `<button class="flight-companion-row flight-content-fade" type="button" data-flight-companions="1" hidden>
+                            <span class="fc-icon" aria-hidden="true"><i class="fa-solid fa-user-group"></i></span>
+                            <span class="fc-copy"><span class="fc-label">함께 가는 사람</span><b class="fc-count" data-fc-count="1">나 혼자</b></span>
+                            <span class="fc-edit">추가 · 변경</span>
+                        </button>` : ''}
                         <button class="flight-final-btn flight-content-fade" type="button" data-flight-final="1" disabled><span>목적 선택 후 신청 확정</span></button>
                     </div>
                 `;
@@ -17669,6 +17906,11 @@ const CardApp = (function() {
                     ev.stopPropagation();
                     CardLogic.executePurposeFlightRent();
                 });
+                const companionRow = flyer.querySelector('[data-flight-companions]');
+                if (companionRow) companionRow.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    CardLogic.openCompanionEditor();
+                });
                 overlay.onclick = () => CardLogic.closePurposeFlight();
 
                 flyer.offsetHeight;
@@ -17698,6 +17940,12 @@ const CardApp = (function() {
                 btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
             });
             const label = CardLogic.getPurposeLabelFromList(selected);
+            // 휴대폰: 특근매식을 고르면 '함께 가는 사람' 줄을 보여 준다
+            const companionRow = flyer.querySelector('[data-flight-companions]');
+            if (companionRow) {
+                companionRow.hidden = !selected.includes('특근매식');
+                CardLogic.updateCompanionRow();
+            }
             const title = flyer.querySelector('[data-flight-title]');
             const sub = flyer.querySelector('[data-flight-sub]');
             if (title) title.textContent = selected.length ? '신청 목적 확인' : '목적을 먼저 선택해 주세요';
@@ -17727,8 +17975,90 @@ const CardApp = (function() {
                 finalBtn.classList.add('is-submitting');
             }
             const cardId = card.id;
+            // 휴대폰: 동행은 특근매식에만 쓴다. 특근매식이 아니면 동행을 빼고, 맞으면 '최근 함께한 사람'에 남긴다
+            if (PhoneMode.isPhone() && state.enteredUsers.length > 1) {
+                if (CardLogic.getSelectedPurposeList(flyer).includes('특근매식')) PhoneMode.pushRecent(state.enteredUsers.slice(1));
+                else state.enteredUsers = state.enteredUsers.slice(0, 1);
+            }
             CardLogic.cleanupPurposeFlight();
             CardLogic.submitRentRequest(cardId, purpose);
+        },
+        /* =========================================================
+        @SUBSECTION: JS_PHONE_COMPANIONS
+        휴대폰 특근매식: 함께 가는 사람 (키오스크는 번호 화면에서 동행을 넣지만 휴대폰은 번호 화면을 건너뛰므로)
+        state.enteredUsers = [나, 동행...] 로 넣어 두면 신청(submitRentRequest)이 키오스크와 똑같이 처리한다.
+        ========================================================= */
+        updateCompanionRow() {
+            const flyer = CardLogic._flightCard;
+            const el = flyer && flyer.querySelector('[data-fc-count]');
+            if (!el) return;
+            const n = Math.max(0, state.enteredUsers.length - 1);
+            el.textContent = n ? `나 + ${n}명 = ${n + 1}명` : '나 혼자';
+        },
+        openCompanionEditor() {
+            const me = state.enteredUsers[0];
+            if (!me) return;
+            const MAX = 4; // 키오스크와 같이 대표 1명 + 동행 4명까지
+            let list = state.enteredUsers.slice(1).map(u => ({ extension: String(u.extension), name: u.name, role: u.role }));
+            const COLORS = ['#10B981', '#F59E0B', '#0EA5E9', '#F43F5E'];
+            let popupEl = null;
+            const setErr = (t) => { const e = popupEl && popupEl.querySelector('.ws-cmp-err'); if (e) e.textContent = t || ''; };
+            const render = () => {
+                if (!popupEl) return;
+                popupEl.querySelector('.ws-cmp-count').innerHTML = `나 + <b>${list.length}</b>명 = <b>${list.length + 1}</b>명`;
+                popupEl.querySelector('.ws-cmp-chips').innerHTML = list.length
+                    ? list.map((u, i) => `<span class="ws-cmp-chip"><span class="ws-cmp-av" style="background:${COLORS[i % COLORS.length]}">${Utils.esc(String(u.name || '?').charAt(0))}</span>${Utils.esc(u.name || u.extension)}<button type="button" data-rm="${Utils.esc(u.extension)}" aria-label="${Utils.esc(u.name || '')} 빼기">×</button></span>`).join('')
+                    : '<span class="ws-cmp-empty">아직 없어요. 아래에서 추가해 주세요.</span>';
+                const recent = PhoneMode.getRecent().filter(r => r.extension !== String(me.extension) && !list.some(x => x.extension === r.extension));
+                popupEl.querySelector('.ws-cmp-recent-wrap').hidden = !recent.length;
+                popupEl.querySelector('.ws-cmp-recent').innerHTML = recent.map(r => `<button type="button" class="ws-cmp-recent-btn" data-add="${Utils.esc(r.extension)}">+ ${Utils.esc(r.name || r.extension)}</button>`).join('');
+            };
+            const add = (extRaw) => {
+                const ext = String(extRaw || '').replace(/\D/g, '');
+                if (ext.length !== 4) return setErr('내선번호 4자리를 입력해 주세요.');
+                if (ext === String(me.extension)) return setErr('본인 번호예요.');
+                if (list.some(u => u.extension === ext)) return setErr('이미 추가했어요.');
+                if (list.length >= MAX) return setErr(`함께 가는 사람은 ${MAX}명까지예요.`);
+                const user = PhoneMode.findUserByExt(ext);
+                if (!user) return setErr('해당 내선번호를 찾을 수 없어요.');
+                list.push({ extension: ext, name: user.name, role: user.role });
+                setErr('');
+                render();
+                return true;
+            };
+            Swal.fire({
+                title: '함께 가는 사람',
+                html: `<p class="ws-cmp-count"></p>
+                       <div class="ws-cmp-chips"></div>
+                       <div class="ws-cmp-add">
+                           <input class="ws-cmp-input" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="내선번호 4자리" aria-label="함께 가는 사람 내선번호">
+                           <button type="button" class="ws-cmp-add-btn">추가</button>
+                       </div>
+                       <p class="ws-cmp-err" role="alert"></p>
+                       <div class="ws-cmp-recent-wrap" hidden><p class="ws-cmp-recent-title">최근 함께한 사람</p><div class="ws-cmp-recent"></div></div>`,
+                customClass: { popup: 'ws-cmp-swal' },
+                confirmButtonText: '완료',
+                heightAuto: false,
+                didOpen: (popup) => {
+                    popupEl = popup;
+                    const input = popup.querySelector('.ws-cmp-input');
+                    const doAdd = () => { if (add(input.value)) input.value = ''; };
+                    popup.querySelector('.ws-cmp-add-btn').addEventListener('click', doAdd);
+                    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+                    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 4); setErr(''); });
+                    popup.addEventListener('click', (e) => {
+                        const rm = e.target.closest('[data-rm]');
+                        if (rm) { list = list.filter(u => u.extension !== rm.dataset.rm); setErr(''); render(); return; }
+                        const ad = e.target.closest('[data-add]');
+                        if (ad) add(ad.dataset.add);
+                    });
+                    render();
+                }
+            }).then(r => {
+                if (!r.isConfirmed) return;
+                state.enteredUsers = [me].concat(list);
+                CardLogic.updateCompanionRow();
+            });
         },
         closePurposeFlight() {
             const flyer = CardLogic._flightCard;
@@ -19816,6 +20146,10 @@ ${receiptUseTypeHtml}
         }, 800);
         console.log('[WS MEASURE] unlock sequence to login screen', `${Date.now() - unlockStartedAt}ms`);
         UIManager.startInactivityDetection();
+        // 휴대폰에 기억된 선생님이면 번호 화면을 건너뛰고 바로 이어서 (내 카드 영수증 화면 또는 카드 목록)
+        if (PhoneMode.canAuto()) {
+            setTimeout(() => { try { KeypadLogic.phoneAutoLogin(); } catch (e) { console.warn('[WS] phone auto login failed', e); } }, 420);
+        }
     }
 
     function initializeAppSequence() {
@@ -19960,6 +20294,29 @@ ${receiptUseTypeHtml}
             if (adminTapTimer) clearTimeout(adminTapTimer);
             adminTapTimer = null;
         }
+        // 화면 틀(content-wrapper)은 자동 맞춤 때문에 위치 기준이 바뀌어, 고정 버튼은 body 바로 아래로 옮긴다
+        ['btn-phone-user', 'btn-admin-menu'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el && el.parentElement !== document.body) document.body.appendChild(el);
+        });
+        const phoneUserBtn = document.getElementById('btn-phone-user');
+        if (phoneUserBtn) phoneUserBtn.addEventListener('click', async () => {
+            const saved = PhoneMode.getSaved();
+            const r = await Swal.fire({
+                title: '다른 번호로 바꿀까요?',
+                html: `이 휴대폰에 기억된 <b>${Utils.esc(saved ? saved.name : '')}</b> 선생님 번호를 지우고<br>번호 입력 화면으로 돌아가요.`,
+                showCancelButton: true,
+                confirmButtonText: '바꾸기',
+                cancelButtonText: '취소',
+                reverseButtons: true,
+                heightAuto: false
+            });
+            if (!r.isConfirmed) return;
+            PhoneMode.clear();
+            UIManager.resetToLogin();
+        });
+        const adminMenuBtn = document.getElementById('btn-admin-menu');
+        if (adminMenuBtn) adminMenuBtn.addEventListener('click', () => { try { CardLogic.openAdminMenu(); } catch (e) { console.warn(e); } });
         if (elements.mainTitle) {
             elements.mainTitle.addEventListener('click', async () => {
                 adminTapCount++;
@@ -20317,6 +20674,7 @@ ${receiptUseTypeHtml}
     return {
         init: () => {
             restoreAdminModeFromStorage();
+            PhoneMode.syncClasses();
             setupEventListeners();
             KeypadLogic.initializeKeypad();
             setTimeout(() => { try { LockGate.wait(InitialDataPreload.start('dom-ready-lock')); } catch(e) {} }, 120);
@@ -22882,6 +23240,202 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #su
   background: var(--ui-key) !important;
   box-shadow: none !important;
   color: var(--ui-muted) !important;
+}
+
+/* ---------- 4. 관리자 메뉴 (관리자 모드에서만) ----------
+   내선번호 화면 오른쪽 위 '관리자' 버튼 → 대여 중인 카드 목록 + [대여 취소] (rent.js openAdminMenu) */
+.ws-admin-menu-btn { display: none; }
+html body.ws-app.ws-admin[data-current-screen="login"] .ws-admin-menu-btn {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform .25s var(--ui-spring);
+}
+html body.ws-app.ws-admin[data-current-screen="login"] .ws-admin-menu-btn:active {
+  transform: scale(.94);
+  transition: transform .08s ease-out;
+}
+.ws-admin-swal .ws-admin-lead {
+  margin: 0 0 12px;
+  color: var(--ui-ink-soft);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.ws-admin-swal .ws-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+  text-align: left;
+}
+.ws-admin-swal .ws-admin-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ui-panel-2);
+  border: 1px solid var(--ui-line-soft);
+}
+.ws-admin-swal .ws-admin-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ws-admin-swal .ws-admin-row-main b {
+  color: var(--ui-ink);
+  font-size: 15px;
+  font-weight: 800;
+}
+.ws-admin-swal .ws-admin-row-main span {
+  color: var(--ui-ink-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-admin-swal .ws-admin-cancel-btn {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: var(--ui-del-soft);
+  color: var(--ui-del);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ws-admin-swal .ws-admin-cancel-btn:active { background: var(--ui-del-hover); }
+.ws-admin-swal .ws-admin-empty {
+  margin: 8px 0;
+  color: var(--ui-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* ---------- 5. 휴대폰 (번호를 기억한 선생님) ----------
+   신청·반납 화면 왼쪽 위 '이름 · 다른 번호로', 휴대폰에서는 '처음으로'가 다시 같은 화면으로 와서 숨긴다 */
+.ws-phone-user-btn { display: none; }
+html body.ws-app.ws-phone-saved:is([data-current-screen="main"], [data-current-screen="returnDetails"]) .ws-phone-user-btn {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 12px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 7px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-ink-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+html body.ws-app.ws-phone-saved .ws-phone-user-btn i { color: var(--ui-accent); }
+html body.ws-app.ws-phone-saved .ws-phone-user-btn #phone-user-name { color: var(--ui-ink); font-weight: 800; }
+html body.ws-app.ws-phone-saved .ws-phone-user-btn .ws-phone-user-sep { color: var(--ui-muted); }
+html body.ws-app.ws-phone-saved #btn-back { display: none !important; }
+
+/* 목적 고르는 카드 안 '함께 가는 사람' 한 줄 (휴대폰 · 특근매식일 때만) */
+.flight-companion-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  border: 1px dashed var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-panel-2);
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.flight-companion-row[hidden] { display: none !important; }
+.flight-companion-row .fc-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  font-size: 13px;
+}
+.flight-companion-row .fc-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.flight-companion-row .fc-label { font-size: 11.5px; color: var(--ui-ink-soft); font-weight: 600; }
+.flight-companion-row .fc-count { font-size: 14px; font-weight: 800; color: var(--ui-ink); }
+.flight-companion-row .fc-edit { flex: 0 0 auto; font-size: 12.5px; font-weight: 800; color: var(--ui-accent); }
+
+/* 함께 가는 사람 편집 창 */
+.ws-cmp-swal .ws-cmp-count { margin: 0 0 10px; color: var(--ui-ink-soft); font-size: 14px; }
+.ws-cmp-swal .ws-cmp-count b { color: var(--ui-accent); font-weight: 800; }
+.ws-cmp-swal .ws-cmp-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 34px; margin-bottom: 12px; }
+.ws-cmp-swal .ws-cmp-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 4px 4px 5px; border-radius: 999px;
+  background: var(--ui-panel-2); border: 1px solid var(--ui-line-soft);
+  font-size: 14px; font-weight: 700; color: var(--ui-ink);
+}
+.ws-cmp-swal .ws-cmp-av {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 12px; font-weight: 800;
+}
+.ws-cmp-swal .ws-cmp-chip button {
+  width: 24px; height: 24px; border: none; border-radius: 50%;
+  background: transparent; color: var(--ui-muted); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.ws-cmp-swal .ws-cmp-chip button:active { background: var(--ui-del-soft); color: var(--ui-del); }
+.ws-cmp-swal .ws-cmp-empty { color: var(--ui-muted); font-size: 13px; align-self: center; }
+.ws-cmp-swal .ws-cmp-add { display: flex; gap: 8px; }
+.ws-cmp-swal .ws-cmp-input {
+  flex: 1 1 auto; min-width: 0; height: 46px; padding: 0 14px;
+  border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-panel);
+  font: inherit; font-size: 18px; font-weight: 700; letter-spacing: .12em; color: var(--ui-ink); text-align: center;
+}
+.ws-cmp-swal .ws-cmp-input:focus { outline: none; border-color: var(--ui-accent); box-shadow: 0 0 0 3px var(--ui-accent-ring); }
+.ws-cmp-swal .ws-cmp-add-btn {
+  flex: 0 0 auto; height: 46px; padding: 0 16px; border: none; border-radius: 12px;
+  background: var(--ui-accent); color: #fff; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
+}
+.ws-cmp-swal .ws-cmp-err { min-height: 18px; margin: 6px 0 0; color: var(--ui-del); font-size: 13px; font-weight: 600; }
+.ws-cmp-swal .ws-cmp-recent-title { margin: 8px 0 6px; color: var(--ui-ink-soft); font-size: 12.5px; font-weight: 700; text-align: left; }
+.ws-cmp-swal .ws-cmp-recent { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-cmp-swal .ws-cmp-recent-btn {
+  padding: 6px 11px; border-radius: 999px; border: 1px solid var(--ui-line);
+  background: var(--ui-panel); color: var(--ui-accent); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+/* '다른 번호로' 버튼이 환영 문구·요약 띠와 겹치지 않게 위쪽 여백 */
+html body.ws-app.ws-phone-saved:is([data-current-screen="main"], [data-current-screen="returnDetails"]) .content-wrapper {
+  padding-top: calc(52px + env(safe-area-inset-top)) !important;
 }
 </style>
 
