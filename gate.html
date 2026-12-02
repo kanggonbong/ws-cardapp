@@ -113,6 +113,21 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
   font-size: 13.5px; font-weight: 700; color: var(--ink); white-space: nowrap;
 }
 .ui i { color: var(--accent); font-size: 13px; }
+/* 아이폰: 두 가지 버튼 모양 중 보이는 쪽을 고르게 */
+.steps li > span { min-width: 0; flex: 1 1 auto; }
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.pick-item {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 7px;
+  padding: 11px 8px 10px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.pick-key {
+  width: 42px; height: 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel-2); border: 1px solid var(--line-soft); color: var(--accent); font-size: 19px;
+}
+.pick-txt { display: flex; flex-direction: column; gap: 1px; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--ink-soft); }
+.pick-txt b { color: var(--ink); font-size: 13.5px; font-weight: 800; }
+.pick-txt small { color: var(--muted); font-size: 11.5px; font-weight: 600; }
 
 /* 안내 띠 */
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; font-size: 13.5px; font-weight: 600; line-height: 1.5; }
@@ -232,7 +247,7 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
   <div class="pqr" id="posterQr"></div>
   <ol>
     <li>1. 휴대폰 <b>카메라</b>로 QR 찍기</li>
-    <li>2. <b>안드로이드</b>: 브라우저를 고르라고 나오면 <b>Chrome</b> → <b>앱 설치하기</b> → <b>설치</b><br>&nbsp;&nbsp;&nbsp;&nbsp;<b>아이폰</b>: 화면 화살표대로 <b>공유</b> → <b>홈 화면에 추가</b></li>
+    <li>2. <b>안드로이드</b>: 브라우저를 고르라고 나오면 <b>Chrome</b> → <b>앱 설치하기</b> → <b>설치</b><br>&nbsp;&nbsp;&nbsp;&nbsp;<b>아이폰</b>: <b>공유</b> 버튼(안 보이면 <b>···</b> → 공유) → <b>홈 화면에 추가</b></li>
     <li>3. 홈 화면의 <b>우성고카드</b> 아이콘으로 실행</li>
   </ol>
   <p class="url" id="posterUrl"></p>
@@ -424,20 +439,17 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
       var label = env.browser === 'chrome' ? 'Chrome' : env.browser === 'edge' ? 'Edge' : env.browser === 'firefox' ? 'Firefox' : env.browser === 'whale' ? '웨일' : 'Safari';
       setEnv(env.browser === 'chrome' ? 'fa-brands fa-chrome' : 'fa-brands fa-apple', (env.ipad ? '아이패드' : '아이폰') + ' · ' + label);
       setLead('공유 메뉴에서 <b>홈 화면에 추가</b>를 누르면 앱처럼 쓸 수 있어요.');
-      var finish = ui('', '추가') + '를 누르면 끝이에요.<span class="sub">홈 화면에 우성고카드 아이콘이 생겨요.</span>';
+      /* 버튼 위치는 iOS 버전과 사용자 설정(Safari 배치, Chrome 주소창 위/아래)마다 달라서
+         한 곳을 가리키지 않고, 두 가지 모양을 보여 주고 보이는 쪽을 누르게 한다. */
+      var findShare = '<b>공유</b> 버튼을 누르세요.' +
+        '<span class="pick">' +
+          '<span class="pick-item"><span class="pick-key"><i class="' + SHARE + '"></i></span><span class="pick-txt"><b>이 모양이 보이면</b>바로 누르기<small>화면 위나 아래에 있어요</small></span></span>' +
+          '<span class="pick-item"><span class="pick-key"><i class="fa-solid fa-ellipsis"></i></span><span class="pick-txt"><b>안 보이면</b>··· 누르고 → 공유<small>주소창 옆에 있어요</small></span></span>' +
+        '</span>';
       var addHome = ui('fa-regular fa-square-plus', '홈 화면에 추가') + '를 누르세요.<span class="sub">안 보이면 목록을 아래로 내려 보세요.</span>';
-      if (env.browser === 'safari' && env.safari26 && !env.ipad) {
-        setSteps(['오른쪽 아래 ' + ui('fa-solid fa-ellipsis', '') + ' 버튼을 누르세요.', ui(SHARE, '공유') + '를 누르세요.', addHome, finish]);
-        pointer('bottom-right', '여기', false);
-      } else if (env.browser === 'safari' && !env.ipad) {
-        setSteps(['화면 아래 가운데 ' + ui(SHARE, '공유') + ' 버튼을 누르세요.<span class="sub">주소창을 위로 옮겨 두었다면 위쪽에 있어요.</span>', addHome, finish]);
-        pointer('bottom-center', '공유', false);
-      } else if (env.browser === 'safari' && env.ipad) {
-        setSteps(['오른쪽 위 ' + ui(SHARE, '공유') + ' 버튼을 누르세요.', addHome, finish]);
-        pointer('top-right', '공유', true);
-      } else if (env.browser === 'chrome') {
-        setSteps(['주소창 오른쪽 ' + ui(SHARE, '공유') + ' 버튼을 누르세요.', addHome, finish]);
-        pointer('top-right', '공유', true);
+      var finish = ui('', '추가') + '를 누르면 끝이에요.<span class="sub"><b>웹 앱으로 열기</b>가 보이면 켠 채로 두세요. 홈 화면에 우성고카드 아이콘이 생겨요.</span>';
+      if (env.browser === 'safari' || env.browser === 'chrome') {
+        setSteps([findShare, addHome, finish]);
       } else {
         setSteps([label + ' 메뉴에서 ' + ui(SHARE, '공유') + '를 누르세요.', addHome, finish]);
         setNote('warn', 'fa-solid fa-circle-info', '메뉴에 <b>홈 화면에 추가</b>가 없으면 주소를 복사해서 Safari에서 열어 주세요.');
