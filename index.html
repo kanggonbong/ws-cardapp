@@ -17303,8 +17303,13 @@ const CardApp = (function() {
                 ? `<div class="receipt-card-visual has-preview"><img src="${previewSrc}" alt="첨부된 영수증 미리보기" loading="lazy" decoding="async"></div>`
                 : `<div class="receipt-card-visual ${displayToneClass}" aria-hidden="true">${Utils.esc(displayEmoji)}</div>`;
             // 입력이 필요한 영수증: 사진 오른쪽 위 빨간 점 (글씨 배지 대신)
-            const receiptVisualHTML = `<span class="receipt-visual-wrap">${receiptVisualInner}${needWarn ? '<span class="receipt-need-dot" aria-hidden="true"></span>' : ''}</span>`;
-            const receiptStateClass = needWarn ? 'receipt-state-incomplete' : 'receipt-state-complete';
+            // 같은 영수증으로 보이는 것(상호·금액·날짜 같음): 노란 테두리 + 노란 점 (입력 필요 빨강이 우선)
+            const isDup = !needWarn && !!(state._dupReceiptIdx && state._dupReceiptIdx.has(i));
+            const receiptDotHTML = needWarn
+                ? '<span class="receipt-need-dot" aria-hidden="true"></span>'
+                : (isDup ? '<span class="receipt-dup-dot" aria-hidden="true"></span>' : '');
+            const receiptVisualHTML = `<span class="receipt-visual-wrap">${receiptVisualInner}${receiptDotHTML}</span>`;
+            const receiptStateClass = (needWarn ? 'receipt-state-incomplete' : 'receipt-state-complete') + (isDup ? ' receipt-is-dup' : '');
             const receiptPurposeClass = `receipt-purpose-${semanticMeta.semanticType || 'neutral'}`;
             const receiptStateBadge = needWarn
                 ? ''
@@ -17328,6 +17333,86 @@ const CardApp = (function() {
                 ${!isProcessing?`<button class="cart-item-delete-wide" type="button" aria-label="영수증 삭제">삭제</button>`:''}
                 ${fillBtnHTML}
             </div>`;
+        },
+        /* =========================================================
+        @SUBSECTION: JS_RECEIPT_DUPLICATE_CHECK
+        같은 영수증 두 번 올리기 막기: 상호·금액·날짜가 모두 같으면 같은 영수증으로 본다.
+        (같은 곳에서 같은 금액을 두 번 결제하는 경우도 있어서 막지 않고 물어보기만 한다)
+        ========================================================= */
+        receiptDupKey: (it) => {
+            if (!it) return '';
+            const p = String(it.processing || '');
+            if (['queued', 'optimizing', 'ocr', 'postprocessing', 'error', 'deleting'].includes(p) || it.needsManualReview) return '';
+            const store = String(it.usagePlace || '').toLowerCase().replace(/\(주\)|주식회사|[\s\-_.,·()\[\]]/g, '');
+            const amount = String(it.originalAmount || it.amount || '').replace(/\D/g, '');
+            const date = String(it.date || '').replace(/\D/g, '');
+            if (!store || !amount || !date || ['상호명없음', '직접입력필요', '확인필요'].includes(store)) return '';
+            return store + '|' + amount + '|' + date;
+        },
+        // 화면 표시용: 서로 겹치는 영수증들의 위치(둘 다 노란 테두리)
+        findDuplicateReceiptIndexes: () => {
+            const byKey = new Map();
+            (state.receiptCart || []).forEach((it, i) => {
+                const k = CardLogic.receiptDupKey(it);
+                if (!k) return;
+                if (!byKey.has(k)) byKey.set(k, []);
+                byKey.get(k).push(i);
+            });
+            const out = new Set();
+            byKey.forEach(list => { if (list.length > 1) list.forEach(i => out.add(i)); });
+            return out;
+        },
+        // 방금 올린 영수증 중 이미 있는 것과 같은 영수증을 찾아 물어본다. 뺀 장수를 돌려준다.
+        confirmDuplicateReceipts: async (startIdx, count) => {
+            const cart = state.receiptCart || [];
+            const seen = new Map();
+            for (let i = 0; i < Math.min(startIdx, cart.length); i++) {
+                const k = CardLogic.receiptDupKey(cart[i]);
+                if (k && !seen.has(k)) seen.set(k, i);
+            }
+            const dups = [];
+            for (let i = startIdx; i < Math.min(cart.length, startIdx + count); i++) {
+                const k = CardLogic.receiptDupKey(cart[i]);
+                if (!k) continue;
+                if (seen.has(k)) dups.push(cart[i]);
+                else seen.set(k, i);
+            }
+            if (!dups.length) return 0;
+
+            const rows = dups.map(it => {
+                const amt = Number(String(it.originalAmount || it.amount || '').replace(/\D/g, '')) || 0;
+                return `<li><b>${Utils.esc(it.usagePlace || '')}</b><span>${Utils.nfKR.format(amt)}원 · ${Utils.esc(it.date || '')}</span></li>`;
+            }).join('');
+            const r = await Swal.fire({
+                title: '이미 올린 영수증 같아요',
+                html: `<p class="ws-dup-lead">상호·금액·날짜가 똑같은 영수증이 이미 있어요.</p>
+                       <ul class="ws-dup-list">${rows}</ul>
+                       <p class="ws-dup-sub">같은 곳에서 같은 금액을 두 번 결제했다면 그대로 넣으세요.</p>`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: dups.length > 1 ? `같은 영수증 ${dups.length}장 빼기` : '같은 영수증 빼기',
+                cancelButtonText: '그래도 넣기',
+                confirmButtonColor: UI_COLORS.danger(),
+                customClass: { popup: 'ws-dup-swal' },
+                heightAuto: false
+            });
+            if (!r.isConfirmed) return 0;
+
+            const cids = new Set(dups.map(d => d._cid).filter(Boolean));
+            const removed = state.receiptCart.filter(x => x && cids.has(x._cid));
+            if (!removed.length) return 0;
+            state.receiptCart = state.receiptCart.filter(x => !(x && cids.has(x._cid)));
+            CardLogic.requestRenderReceiptCart();
+            try {
+                await CardLogic.queueSaveCart(null);
+                removed.forEach(it => {
+                    const img = String(it.receiptImage || '').trim();
+                    if (img.startsWith('id:')) Api.call('deleteTempReceiptImageOnly', img).catch(err => console.warn('임시 영수증 파일 삭제 실패:', err));
+                });
+            } catch (e) {
+                UIManager.handleServerError(e);
+            }
+            return removed.length;
         },
         requestRenderReceiptCart: () => {
             if (state._renderReceiptScheduled) return;
@@ -18510,6 +18595,7 @@ const CardApp = (function() {
                 // v12: 반납 화면을 저장 영수증 조회 로딩으로 막지 않습니다.
                 state.receiptCartLoading = false;
             }
+            state._dupReceiptIdx = CardLogic.findDuplicateReceiptIndexes();
             c.innerHTML = state.receiptCart.length ? state.receiptCart.map((it, i) => {
                 tot += Number(it.amount||0);
                 return CardLogic.renderReceiptCartItemHTML(it, i, isMeal);
@@ -18940,8 +19026,12 @@ const CardApp = (function() {
             await CardLogic.notifyReceiptBatchPostProcessing(startIdx, files.length);
             CardLogic.finishReceiptBatchProgress();
 
+            // 이미 올린 영수증과 같은 것이 있으면 물어보고, 빼면 그만큼 확인 순서에서도 뺀다
+            let removedDup = 0;
+            try { removedDup = await CardLogic.confirmDuplicateReceipts(startIdx, files.length); } catch (e) { console.warn('중복 영수증 확인 실패:', e); }
+
             CardLogic.requestRenderReceiptCart();
-            CardLogic.startReviewMode(startIdx, files.length);
+            CardLogic.startReviewMode(startIdx, Math.max(0, files.length - removedDup));
         },
         /* =========================================================
         @SUBSECTION: JS_RECEIPT_FILE_HANDLER
@@ -23148,6 +23238,32 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .ca
   border-color: rgba(225, 29, 72, .45) !important;
   background: linear-gradient(90deg, var(--ui-del-soft), var(--ui-panel-2) 55%) !important;
 }
+/* 같은 영수증으로 보이는 것(상호·금액·날짜 같음): 노란 테두리 + 사진 모서리 노란 점 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .cart-item.receipt-attached-card.receipt-is-dup {
+  border-color: rgba(217, 119, 6, .6) !important;
+  background: linear-gradient(90deg, rgba(251, 191, 36, .16), var(--ui-panel-2) 55%) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .receipt-dup-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #F59E0B;
+  box-shadow: 0 0 0 2px var(--ui-panel);
+  pointer-events: none;
+}
+/* 같은 영수증 확인 창 */
+.ws-dup-swal .ws-dup-lead { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--ui-ink, #0F2347); }
+.ws-dup-swal .ws-dup-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ws-dup-swal .ws-dup-list li {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; text-align: left;
+  background: rgba(251, 191, 36, .14); border: 1px solid rgba(217, 119, 6, .35);
+}
+.ws-dup-swal .ws-dup-list b { font-size: 15px; font-weight: 800; color: var(--ui-ink, #0F2347); }
+.ws-dup-swal .ws-dup-list span { font-size: 13px; font-weight: 600; color: #92400E; }
+.ws-dup-swal .ws-dup-sub { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ui-muted, #64748B); }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .receipt-fill-btn {
   flex: 0 0 auto;
   height: 32px;
