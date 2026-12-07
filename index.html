@@ -17335,6 +17335,90 @@ const CardApp = (function() {
             </div>`;
         },
         /* =========================================================
+        @SUBSECTION: JS_RECEIPT_USAGE_PILLS
+        사용내역 알약: '사업명 + 항목' (예: 전학공 물품구입). 항목 목록은 여기서 바꾸면 된다.
+        tone: 사용 구분(물품구매=purchase / 식사다과=dining)과 맞추는 데 쓴다.
+        ========================================================= */
+        USAGE_PILLS: [
+            { label: '물품구입', key: 'buy', tone: 'purchase', icon: 'fa-solid fa-bag-shopping' },
+            { label: '식사비', key: 'meal2', tone: 'dining', icon: 'fa-solid fa-utensils' },
+            { label: '간식비', key: 'snack', tone: 'dining', icon: 'fa-solid fa-cookie-bite' },
+            { label: '다과비', key: 'tea', tone: 'dining', icon: 'fa-solid fa-mug-hot' },
+            { label: '간담회비', key: 'talk', tone: 'dining', icon: 'fa-solid fa-comments' },
+            { label: '협의회비', key: 'council', tone: 'dining', icon: 'fa-solid fa-users' },
+            { label: '운영비', key: 'ops', tone: 'purchase', icon: 'fa-solid fa-briefcase' }
+        ],
+        getUsagePillTone: (label) => {
+            const p = CardLogic.USAGE_PILLS.find(x => x.label === label);
+            return p ? p.tone : '';
+        },
+        // '전학공 물품구입' → { base:'전학공', pill:'물품구입' }
+        splitUsageDetails: (text) => {
+            const t = String(text || '').trim();
+            for (const p of CardLogic.USAGE_PILLS) {
+                if (t === p.label) return { base: '', pill: p.label };
+                if (t.endsWith(' ' + p.label)) return { base: t.slice(0, -(p.label.length + 1)).trim(), pill: p.label };
+            }
+            return { base: t, pill: '' };
+        },
+        // 최근 쓴 사업명: 이 기기에 사람별로 기억 (키오스크는 여러 선생님이 같이 쓰므로 이름별)
+        _recentBizKey: 'ws_recent_biz_v1',
+        getRecentBizNames: () => {
+            try {
+                const who = String((state.enteredUsers && state.enteredUsers[0] && state.enteredUsers[0].name) || '');
+                const all = JSON.parse(localStorage.getItem(CardLogic._recentBizKey) || '{}') || {};
+                const mine = Array.isArray(all[who]) ? all[who] : [];
+                // 이번 반납의 다른 영수증에 적은 사업명도 앞에 (아직 저장 전이어도 바로 쓰게)
+                const inCart = (state.receiptCart || [])
+                    .filter(it => it && !Utils.isMealExpenseItem(it))
+                    .map(it => CardLogic.splitUsageDetails(it.usageDetails).base)
+                    .filter(Boolean);
+                return Array.from(new Set(inCart.concat(mine))).slice(0, 4);
+            } catch (e) { return []; }
+        },
+        pushRecentBizName: (base) => {
+            try {
+                const b = String(base || '').trim();
+                if (!b || b === '특근매식비') return;
+                const who = String((state.enteredUsers && state.enteredUsers[0] && state.enteredUsers[0].name) || '');
+                const all = JSON.parse(localStorage.getItem(CardLogic._recentBizKey) || '{}') || {};
+                const mine = (Array.isArray(all[who]) ? all[who] : []).filter(x => x !== b);
+                all[who] = [b].concat(mine).slice(0, 6);
+                localStorage.setItem(CardLogic._recentBizKey, JSON.stringify(all));
+            } catch (e) {}
+        },
+        // 사용내역이 비어 있는 다른 일반 영수증 (분석 중·실패·특근매식 제외)
+        getEmptyDetailReceiptIndexes: (exceptIdx) => {
+            const out = [];
+            (state.receiptCart || []).forEach((it, i) => {
+                if (!it || i === exceptIdx) return;
+                const p = String(it.processing || '');
+                if (['queued', 'optimizing', 'ocr', 'postprocessing', 'error', 'deleting'].includes(p)) return;
+                if (Utils.isMealExpenseItem(it)) return;
+                if (String(it.usageDetails || '').trim()) return;
+                out.push(i);
+            });
+            return out;
+        },
+        applyDetailsToOtherReceipts: (exceptIdx, details, purpose) => {
+            const d = String(details || '').trim();
+            if (!d) return 0;
+            const targets = CardLogic.getEmptyDetailReceiptIndexes(exceptIdx);
+            targets.forEach(i => {
+                const it = state.receiptCart[i];
+                it.usageDetails = d;
+                if (purpose) it.purpose = purpose;
+            });
+            // 이제 다 채워진 영수증은 '여러 장 확인' 순서에서 뺀다 (상호·금액 확인이 남은 것은 그대로)
+            if (Array.isArray(state.reviewQueue) && state.reviewQueue.length) {
+                const before = state.reviewQueue.length;
+                state.reviewQueue = state.reviewQueue.filter((qi, k) => k === 0 || !targets.includes(qi) || !!(state.receiptCart[qi] && state.receiptCart[qi].needsManualReview));
+                state.reviewTotal = Math.max(0, Number(state.reviewTotal || 0) - (before - state.reviewQueue.length));
+            }
+            CardLogic.requestRenderReceiptCart();
+            return targets.length;
+        },
+        /* =========================================================
         @SUBSECTION: JS_RECEIPT_DUPLICATE_CHECK
         같은 영수증 두 번 올리기 막기: 상호·금액·날짜가 모두 같으면 같은 영수증으로 본다.
         (같은 곳에서 같은 금액을 두 번 결제하는 경우도 있어서 막지 않고 물어보기만 한다)
@@ -19364,16 +19448,31 @@ const CardApp = (function() {
                 const active = !isMeal && (initialGeneralTone === tone || (!(receiptPurposeConfig.generalPurposes || []).some(p => getGeneralPurposeTone(p) === initialGeneralTone) && idx === 0));
                 return `<button id="swal-use-${tone}" type="button" data-use-type="general" data-purpose-tone="${tone}" class="use-type-btn use-type-btn--${tone} ${active ? 'active' : ''}" aria-pressed="${active ? 'true' : 'false'}">${label}</button>`;
             }).join('');
-            const purposeButtonCount = Math.max(1, (receiptPurposeConfig.mealOnly ? 0 : (receiptPurposeConfig.generalPurposes || []).length) + (receiptPurposeConfig.hasMeal ? 1 : 0));
-            const shouldShowUseType = receiptPurposeConfig.mealOnly || receiptPurposeConfig.allowMealToggle || (receiptPurposeConfig.generalPurposes || []).length > 1;
+            // 특근매식이 다른 목적과 섞여 있으면 '특근매식' 버튼 대신 아래 사용내역 알약(특근매식비)으로 고른다
+            const purposeButtonCount = receiptPurposeConfig.mealOnly ? 1 : Math.max(1, (receiptPurposeConfig.generalPurposes || []).length);
+            const shouldShowUseType = receiptPurposeConfig.mealOnly || (receiptPurposeConfig.generalPurposes || []).length > 1;
             const receiptUseTypeHtml = shouldShowUseType ? `
                             <div class="receipt-use-type-box">
                                 <div class="receipt-use-type-title"><i class="fa-solid fa-tags"></i> 사용 구분</div>
                                 <div class="receipt-use-type-segment" style="--ws-purpose-count:${purposeButtonCount};" role="group" aria-label="영수증 사용 구분">
                                     ${receiptPurposeConfig.mealOnly ? '' : generalPurposeButtonsHtml}
-                                    ${receiptPurposeConfig.hasMeal ? `<button id="swal-use-meal" type="button" data-use-type="meal" data-purpose-tone="meal" class="use-type-btn use-type-btn--meal ${isMeal ? 'active' : ''}" aria-pressed="${isMeal ? 'true' : 'false'}">특근매식</button>` : ''}
+                                    ${receiptPurposeConfig.mealOnly ? `<button id="swal-use-meal" type="button" data-use-type="meal" data-purpose-tone="meal" class="use-type-btn use-type-btn--meal ${isMeal ? 'active' : ''}" aria-pressed="${isMeal ? 'true' : 'false'}">특근매식</button>` : ''}
                                 </div>
                             </div>` : '';
+            /* 사용내역 알약: 사업명(전학공, 동아리…)을 적고 항목 알약을 누르면 '전학공 물품구입'처럼 완성된다.
+               특근매식이 섞인 대여면 맨 앞에 특근매식비 알약 (누르면 특근매식 처리: 1인 한도 계산 포함) */
+            const udOthers = CardLogic.getEmptyDetailReceiptIndexes(editIndex);
+            const udRecent = CardLogic.getRecentBizNames();
+            const udPillsHtml = receiptPurposeConfig.mealOnly ? '' : `
+                            <div class="ws-ud-box">
+                                ${udRecent.length ? `<div class="ws-ud-recent"><span class="ws-ud-cap">최근</span>${udRecent.map(b => `<button type="button" class="ws-ud-chip" data-biz="${Utils.esc(b)}">${Utils.esc(b)}</button>`).join('')}</div>` : ''}
+                                <div class="ws-ud-pills" role="group" aria-label="사용내역 항목">
+                                    ${receiptPurposeConfig.hasMeal ? `<button id="swal-use-meal" type="button" data-use-type="meal" class="ws-ud-pill ws-ud-pill--meal ${isMeal ? 'active' : ''}" aria-pressed="${isMeal ? 'true' : 'false'}"><i class="fa-solid fa-moon" aria-hidden="true"></i>특근매식비</button>` : ''}
+                                    ${CardLogic.USAGE_PILLS.map(pl => `<button type="button" class="ws-ud-pill ws-ud-pill--${pl.key}" data-pill="${pl.label}" aria-pressed="false"><i class="${pl.icon}" aria-hidden="true"></i>${pl.label}</button>`).join('')}
+                                </div>
+                                <p class="ws-ud-hint">사업명(예: 전학공, 동아리)을 적고 항목을 누르세요</p>
+                                ${udOthers.length ? `<label class="ws-ud-apply"><input type="checkbox" id="ws-ud-apply"> 사용내역이 빈 다른 영수증 ${udOthers.length}장에도 똑같이 넣기</label>` : ''}
+                            </div>`;
             const html = `
                 <div class="swal-custom-container receipt-ocr-layout">
 ${reviewProgressHtml}
@@ -19402,6 +19501,7 @@ ${reviewProgressHtml}
                                 <label class="swal-input-label-new"><i class="fa-solid fa-pencil"></i> 내용</label>
                                 <span class="receipt-field-badge ${getOcrBadgeClass(detailsStatus)}">${getOcrBadgeText(detailsStatus)}</span>
                             </div></div>
+${udPillsHtml}
 ${receiptUseTypeHtml}
                         </div>
                     </div>
@@ -19648,6 +19748,71 @@ ${receiptUseTypeHtml}
                     if (useMeal && receiptPurposeConfig.hasMeal) useMeal.onclick = () => setMealMode(true);
                     if (isMeal || receiptPurposeConfig.mealOnly) setMealMode(true);
                     else setGeneralMode(selectedGeneralTone);
+
+                    /* ---- 사용내역 알약 ---- */
+                    const udPills = Array.from(document.querySelectorAll('.ws-ud-pill[data-pill]'));
+                    let udBaseBeforeMeal = isMeal ? '' : String(details ? details.value : '');
+                    const syncUdPills = () => {
+                        const cur = CardLogic.splitUsageDetails(details ? details.value : '');
+                        const meal = isMealMode();
+                        udPills.forEach(b => {
+                            const on = !meal && b.dataset.pill === cur.pill;
+                            b.classList.toggle('active', on);
+                            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                        });
+                        const apply = document.getElementById('ws-ud-apply');
+                        if (apply) apply.closest('.ws-ud-apply').hidden = meal;
+                    };
+                    const setDetailsText = (text) => {
+                        if (!details) return;
+                        details.value = text;
+                        markFieldManual(details);
+                        syncReceiptPopupTone();
+                        syncUdPills();
+                    };
+                    const leaveMealIfOn = () => {
+                        if (!isMealMode()) return;
+                        setGeneralMode(selectedGeneralTone);
+                        if (details) details.value = udBaseBeforeMeal;
+                    };
+                    if (useMeal && !receiptPurposeConfig.mealOnly) {
+                        useMeal.onclick = () => {
+                            if (isMealMode()) {
+                                leaveMealIfOn();
+                                setDetailsText(details ? details.value : '');
+                            } else {
+                                udBaseBeforeMeal = String(details ? details.value : '');
+                                setMealMode(true);
+                                syncUdPills();
+                            }
+                        };
+                    }
+                    udPills.forEach(b => {
+                        b.onclick = () => {
+                            leaveMealIfOn();
+                            const cur = CardLogic.splitUsageDetails(details ? details.value : '');
+                            const pill = b.dataset.pill;
+                            const nextPill = cur.pill === pill ? '' : pill;
+                            setDetailsText([cur.base, nextPill].filter(Boolean).join(' '));
+                            // 항목에 맞춰 사용 구분(물품구매/식사다과)도 같이 맞춘다 (그 버튼이 있을 때만)
+                            const tone = nextPill ? CardLogic.getUsagePillTone(nextPill) : '';
+                            if (tone && useGeneralButtons.some(x => x.dataset.purposeTone === tone)) {
+                                const keep = details ? details.value : '';
+                                setGeneralMode(tone);
+                                if (details) details.value = keep;
+                                syncUdPills();
+                            }
+                        };
+                    });
+                    Array.from(document.querySelectorAll('.ws-ud-chip[data-biz]')).forEach(c => {
+                        c.onclick = () => {
+                            leaveMealIfOn();
+                            const cur = CardLogic.splitUsageDetails(details ? details.value : '');
+                            setDetailsText([c.dataset.biz, cur.pill].filter(Boolean).join(' '));
+                        };
+                    });
+                    if (details) details.addEventListener('input', syncUdPills);
+                    syncUdPills();
                     const handleEnter = (e, nextElem) => {
                         if (e.key === 'Enter') {
                             e.preventDefault(); e.stopPropagation();
@@ -19764,11 +19929,17 @@ ${receiptUseTypeHtml}
                         receiptImagePreview: cachedPreview,
                         previewImage: cachedPreview,
                         thumb: data.thumb || '',
-                        date: data.date||''
+                        date: data.date||'',
+                        _applyOthers: !isMealExpense && !!(document.getElementById('ws-ud-apply') && document.getElementById('ws-ud-apply').checked)
                     };
                 }
             }).then(async (res) => {
                 if (!(res.isConfirmed && res.value)) return;
+                const applyOthers = !!res.value._applyOthers;
+                delete res.value._applyOthers;
+                if (!res.value.isMealExpense) CardLogic.pushRecentBizName(CardLogic.splitUsageDetails(res.value.usageDetails).base);
+                // 사용내역이 빈 다른 영수증에도 똑같이: 저장(아래) 전에 채워 두면 한 번에 저장되고, 확인 순서에서도 빠진다
+                if (applyOthers) CardLogic.applyDetailsToOtherReceipts(editIndex, res.value.usageDetails, res.value.purpose);
                 
                 try {
                     const suppressSaveToast =
@@ -23254,6 +23425,37 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .re
   box-shadow: 0 0 0 2px var(--ui-panel);
   pointer-events: none;
 }
+/* 사용내역 알약: 사업명을 적고 항목을 누르면 '전학공 물품구입'처럼 완성 */
+.receipt-ocr-swal .ws-ud-box { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 6px; text-align: left; }
+.receipt-ocr-swal .ws-ud-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.receipt-ocr-swal .ws-ud-cap { font-size: 12px; font-weight: 700; color: var(--ui-muted, #64748B); margin-right: 2px; }
+.receipt-ocr-swal .ws-ud-chip {
+  border: 1px solid var(--ui-line, #DCE4EF); background: var(--ui-panel, #fff); color: var(--ui-ink-soft, #33415C);
+  border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.receipt-ocr-swal .ws-ud-chip:active { transform: scale(.95); }
+.receipt-ocr-swal .ws-ud-pills { display: flex; flex-wrap: wrap; gap: 7px; }
+.receipt-ocr-swal .ws-ud-pill {
+  display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid transparent; border-radius: 999px;
+  padding: 7px 13px; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;
+  transition: transform .12s ease, box-shadow .15s ease;
+}
+.receipt-ocr-swal .ws-ud-pill i { font-size: 12.5px; }
+.receipt-ocr-swal .ws-ud-pill:active { transform: scale(.94); }
+.receipt-ocr-swal .ws-ud-pill.active { border-color: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+.receipt-ocr-swal .ws-ud-pill.active::after { content: "\2713"; font-size: 12px; margin-left: 1px; }
+.receipt-ocr-swal .ws-ud-pill--buy { background: #E6F1FB; color: #0C447C; }
+.receipt-ocr-swal .ws-ud-pill--meal2 { background: #FAECE7; color: #8A2F12; }
+.receipt-ocr-swal .ws-ud-pill--snack { background: #FAEEDA; color: #6B3E06; }
+.receipt-ocr-swal .ws-ud-pill--tea { background: #FBEAF0; color: #7A2645; }
+.receipt-ocr-swal .ws-ud-pill--talk { background: #EEEDFE; color: #3C3489; }
+.receipt-ocr-swal .ws-ud-pill--council { background: #E1F5EE; color: #085041; }
+.receipt-ocr-swal .ws-ud-pill--ops { background: #EEF1F5; color: #33415C; }
+.receipt-ocr-swal .ws-ud-pill--meal { background: #E7F6E9; color: #1F6B2C; }
+.receipt-ocr-swal .ws-ud-hint { margin: 0; font-size: 12px; font-weight: 600; color: var(--ui-muted, #64748B); }
+.receipt-ocr-swal .ws-ud-apply { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ui-ink-soft, #33415C); cursor: pointer; }
+.receipt-ocr-swal .ws-ud-apply input { width: 18px; height: 18px; accent-color: var(--ui-accent, #1D4185); }
+.receipt-ocr-swal .ws-ud-apply[hidden] { display: none; }
 /* 같은 영수증 확인 창 */
 .ws-dup-swal .ws-dup-lead { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--ui-ink, #0F2347); }
 .ws-dup-swal .ws-dup-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
