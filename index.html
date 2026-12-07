@@ -17906,7 +17906,9 @@ const CardApp = (function() {
             state.pendingEditIndex = -1;
             CardLogic.handleReceiptFiles([pasted]);
         },
-        triggerImageSelection: async (editIndex = -1) => {
+        /* [2026-12] opts.camera: 휴대폰 '사진 찍어서 추가' → 고르는 창 없이 바로 카메라 (한 번에 한 장) */
+        triggerImageSelection: async (editIndex = -1, opts = {}) => {
+            if (state.kioskReturnMode) return; // 키오스크는 영수증을 올리지 않는다
             // 이미 분석/저장 작업이 진행 중이면 파일 선택창을 다시 열지 않는다.
             const hasActiveUpload = Array.isArray(state.receiptCart) && state.receiptCart.some(it =>
                 it && ['queued', 'optimizing', 'ocr', 'postprocessing', 'saving'].includes(it.processing)
@@ -17929,7 +17931,16 @@ const CardApp = (function() {
             state.pendingEditIndex = editIndex;
             const input = document.getElementById('receipt-file-input');
             if (!input) return;
-            if (editIndex > -1) input.removeAttribute('multiple');
+            if (!input.dataset.acceptAll) input.dataset.acceptAll = input.getAttribute('accept') || '';
+            const useCamera = !!(opts && opts.camera);
+            if (useCamera) {
+                input.setAttribute('accept', 'image/*');
+                input.setAttribute('capture', 'environment');
+            } else {
+                input.setAttribute('accept', input.dataset.acceptAll);
+                input.removeAttribute('capture');
+            }
+            if (editIndex > -1 || useCamera) input.removeAttribute('multiple');
             else input.setAttribute('multiple', '');
             input.value = '';
             EmbedBridge.notify('UPLOAD_PICKER_OPEN');
@@ -18700,6 +18711,20 @@ const CardApp = (function() {
                 <span class="receipt-add-arrow" aria-hidden="true"><i class="fa-solid fa-chevron-right"></i></span>`;
             add.disabled = false;
             add.onclick=()=>CardLogic.triggerImageSelection(-1);
+            /* [2026-12] 휴대폰: 큰 버튼 = 사진 찍어서 바로 추가, 작은 버튼 = 앨범에서 고르기 (PC 의 '캡처 붙여넣기' 자리) */
+            const isPhoneUpload = PhoneMode.isPhone();
+            let albumBtn = null;
+            if (isPhoneUpload) {
+                add.querySelector('.receipt-dropzone-main').textContent = '사진 찍어서 추가';
+                add.querySelector('.receipt-dropzone-sub').textContent = '누르면 바로 카메라가 켜져요';
+                add.onclick = () => CardLogic.triggerImageSelection(-1, { camera: true });
+                albumBtn = document.createElement('button');
+                albumBtn.id = 'album-receipt-btn';
+                albumBtn.type = 'button';
+                albumBtn.className = 'receipt-album-btn';
+                albumBtn.innerHTML = '<i class="fa-regular fa-images" aria-hidden="true"></i><span>앨범에서 고르기</span>';
+                albumBtn.onclick = () => CardLogic.triggerImageSelection(-1);
+            }
             ['dragenter','dragover'].forEach(evtName => {
                 add.addEventListener(evtName, (ev) => {
                     ev.preventDefault();
@@ -18732,6 +18757,20 @@ const CardApp = (function() {
             });
             /* PC 전용: 캡처한 영수증 붙여넣기. 누른 뒤 뜨는 창에서만 Ctrl+V 를 받는다
                (아무 때나 Ctrl+V 로 받던 방식은 작은 캡처가 그대로 들어가 OCR 이 자주 실패해서 뺐다) */
+            /* [2026-12] 키오스크(행정실 태블릿)는 '올린 영수증 확인 + 반납'만 한다.
+               영수증 올리기(첨부·붙여넣기·사진 바꾸기)는 휴대폰·PC 에서. 글자 고치기와 지우기(X)는 된다. */
+            const isKioskReturn = document.body.classList.contains('office-tablet-portrait') && !PhoneMode.isPhone();
+            state.kioskReturnMode = isKioskReturn;
+            let kioskHint = null;
+            if (isKioskReturn) {
+                kioskHint = document.createElement('div');
+                kioskHint.id = 'kiosk-upload-hint';
+                kioskHint.className = 'kiosk-upload-hint';
+                kioskHint.innerHTML = `
+                    <span class="kiosk-upload-hint-icon" aria-hidden="true"><i class="fa-solid fa-mobile-screen-button"></i></span>
+                    <b>영수증은 휴대폰이나 PC에서 올려 주세요</b>
+                    <span>올린 뒤 카드를 다시 고르면 여기에 보여요</span>`;
+            }
             const pasteBtn = document.createElement('button');
             pasteBtn.id = 'paste-receipt-btn';
             pasteBtn.type = 'button';
@@ -18764,14 +18803,15 @@ const CardApp = (function() {
                 msg.innerHTML = `※ 행정실 카드 반납 시 태블릿의 <b class="return-submit-emphasis">[반납 및 제출]</b> 버튼을 꼭 눌러주세요.`;
                 subEl = msg;
             }
-            returnTray.append(add, pasteBtn, receiptStatusSummary, cw);
+            if (isKioskReturn) returnTray.append(kioskHint, receiptStatusSummary, cw);
+            else returnTray.append(add, albumBtn || pasteBtn, receiptStatusSummary, cw);
             form.append(compactSummary, returnTray, guide, subEl);
             
             
             const prim = card.userInfo.userName.split(',')[0].trim();
             const isOwner = state.enteredUsers[0].name === prim;
             if (!isOwner) {
-                add.disabled=true; pasteBtn.disabled=true; if(subEl && subEl.tagName==='BUTTON') subEl.disabled=true;
+                add.disabled=true; pasteBtn.disabled=true; if(albumBtn) albumBtn.disabled=true; if(subEl && subEl.tagName==='BUTTON') subEl.disabled=true;
                 const m=document.createElement('p');
                 m.className='return-owner-only-message';
                 m.innerHTML=`<strong>${prim}</strong> 님만 반납 가능합니다.`;
@@ -18834,7 +18874,7 @@ const CardApp = (function() {
                     <span class="receipt-list-count">${receiptCount}건</span>`;
             }
             const receiptAddMain = document.querySelector('#add-receipt-btn .receipt-dropzone-main');
-            if (receiptAddMain) receiptAddMain.textContent = '새 영수증 첨부';
+            if (receiptAddMain) receiptAddMain.textContent = PhoneMode.isPhone() ? '사진 찍어서 추가' : '새 영수증 첨부';
             
             const guideEl = document.getElementById('submit-guide');
             const blockingIssues = CardLogic.getBlockingReceiptIssues();
@@ -18863,6 +18903,18 @@ const CardApp = (function() {
                 submitBtn.disabled = isTabletReturnStation
                     ? (!isPrim || !!CardLogic._submitInFlight)
                     : (!(state.receiptCart.length > 0 && isPrim) || hasBlockingIssue || incompleteCount > 0);
+                // 키오스크에서 영수증이 하나도 없으면: 깜빡한 사람이 그냥 반납하지 않게 '안 썼어요'로 분명히
+                if (state.kioskReturnMode && !CardLogic._submitInFlight) {
+                    const emptyKiosk = state.receiptCart.length === 0;
+                    const label = emptyKiosk
+                        ? '<i class="fa-solid fa-ban"></i> 카드를 사용하지 않았어요 (0원 반납)'
+                        : '<i class="fa-solid fa-check"></i> 반납 및 제출';
+                    if (submitBtn.dataset.kioskLabel !== label) {
+                        submitBtn.innerHTML = label;
+                        submitBtn.dataset.kioskLabel = label;
+                    }
+                    submitBtn.classList.toggle('is-unused-return', emptyKiosk);
+                }
             }
         },
         updateReceiptBatchProgressUI: () => {
@@ -19529,7 +19581,10 @@ const CardApp = (function() {
             const receiptRef = String(data.receiptImage || '');
             const isStoredReceiptRef = receiptRef.startsWith('id:');
             let receiptPreviewSrc = data.previewImage || data.receiptImagePreview || (!isStoredReceiptRef ? receiptRef : '');
-            let receiptInstruction = !receiptRef ? '이미지 추가 필요' : '클릭하여 이미지 교체';
+            const kioskView = !!state.kioskReturnMode;
+            let receiptInstruction = !receiptRef
+                ? (kioskView ? '사진은 휴대폰·PC에서 올려 주세요' : '이미지 추가 필요')
+                : (kioskView ? '' : '클릭하여 이미지 교체');
             if (!receiptPreviewSrc && isStoredReceiptRef) {
                 
                 receiptInstruction = '이미지 불러오는 중...';
@@ -19688,6 +19743,7 @@ ${receiptUseTypeHtml}
                     const imageEl = document.getElementById('swal-image');
                     const imageInstructionEl = document.getElementById('swal-image-instruction');
                     imageContainer.onclick = () => {
+                        if (kioskView) return; // 키오스크: 사진은 보기만
                         Swal.close(); setTimeout(() => CardLogic.triggerImageSelection(editIndex), 0);
                     };
                     if (isStoredReceiptRef && !receiptPreviewSrc) {
@@ -19702,7 +19758,7 @@ ${receiptUseTypeHtml}
                                         imageEl.style.display = 'inline-block';
                                         imageEl.classList.add('is-preview-visible');
                                     }
-                                    if (imageInstructionEl) imageInstructionEl.textContent = '클릭하여 이미지 교체';
+                                    if (imageInstructionEl) imageInstructionEl.textContent = kioskView ? '' : '클릭하여 이미지 교체';
                                     data.previewImage = preview.dataUrl;
                                     data.receiptImagePreview = preview.dataUrl;
                                     if (editIndex > -1 && state.receiptCart && state.receiptCart[editIndex]) {
@@ -19727,7 +19783,7 @@ ${receiptUseTypeHtml}
                                     const err = String((preview && preview.error) || '');
                                     const gone = /FILE_NOT_FOUND|FILE_TRASHED|NOT_IN_TEMP_FOLDER|找不到|not found|찾을 수 없/i.test(err);
                                     if (imageInstructionEl) imageInstructionEl.textContent = gone
-                                        ? '원본 사진이 지워졌어요 · 눌러서 사진을 다시 올려 주세요'
+                                        ? (kioskView ? '원본 사진이 지워졌어요 · 휴대폰·PC에서 다시 올려 주세요' : '원본 사진이 지워졌어요 · 눌러서 사진을 다시 올려 주세요')
                                         : '사진을 불러오지 못했어요 · 잠시 뒤 다시 열어 주세요';
                                 }
                             } catch (e) {
@@ -20984,6 +21040,7 @@ ${receiptUseTypeHtml}
             clearTimeout(offTimer);
             setHighlight(false);
             if (state.currentScreen !== 'returnDetails') return;
+            if (state.kioskReturnMode) return; // 키오스크는 영수증을 올리지 않는다
             const add = document.getElementById('add-receipt-btn');
             if (add && add.disabled) return;
             // 영수증 편집 팝업 등이 떠 있을 때는 받지 않는다
@@ -21321,6 +21378,8 @@ document.addEventListener('DOMContentLoaded', () => {
       var nextHtml = originalSubmit.innerHTML || '<i class="fa-solid fa-check" aria-hidden="true"></i><span>반납 및 제출</span>';
       if (submitProxy.innerHTML !== nextHtml) submitProxy.innerHTML = nextHtml;
       if (submitProxy.disabled !== !!originalSubmit.disabled) submitProxy.disabled = !!originalSubmit.disabled;
+      // [2026-12] 영수증 없이 반납(0원) 버튼은 회색: 원래 버튼의 표시를 따라간다
+      submitProxy.classList.toggle('is-unused-return', originalSubmit.classList.contains('is-unused-return'));
       var label = (originalSubmit.textContent || '반납 및 제출').trim();
       if (submitProxy.getAttribute('aria-label') !== label) submitProxy.setAttribute('aria-label', label);
       submitProxy.hidden = false;
@@ -21357,7 +21416,7 @@ document.addEventListener('DOMContentLoaded', () => {
     var returnObserver = new MutationObserver(queueSync);
     returnObserver.observe(returnRoot, {
       attributes: true,
-      attributeFilter: ['disabled'],
+      attributeFilter: ['disabled', 'class'],
       childList: true,
       characterData: true,
       subtree: true
@@ -23146,11 +23205,12 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .ca
   border-radius: 9px !important;
 }
 
-/* 첨부 · 캡처 붙여넣기를 한 줄에 */
+/* [2026-12] 영수증 목록이 위, 추가 버튼(첨부 · 캡처 붙여넣기 / 휴대폰: 촬영 · 앨범)은 아래 반납 버튼 바로 위로.
+   영수증이 하나도 없을 때만 추가 버튼을 맨 위에 크게 둔다 (아래 empty-cart 규칙) */
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto !important;
-  grid-template-rows: auto auto minmax(0, 1fr) !important;
+  grid-template-rows: auto minmax(0, 1fr) auto !important;
   column-gap: 8px !important;
   row-gap: 8px !important;
 }
@@ -23159,7 +23219,7 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #re
 }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn {
   grid-column: 1 !important;
-  grid-row: 1 !important;
+  grid-row: 3 !important;
   /* 최소 56px, 태블릿처럼 글자·아이콘이 크면 그만큼 늘어난다 (고정 높이면 아래가 잘렸다) */
   min-height: 56px !important;
   height: auto !important;
@@ -23167,7 +23227,7 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #ad
 }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #paste-receipt-btn {
   grid-column: 2 !important;
-  grid-row: 1 !important;
+  grid-row: 3 !important;
   width: auto !important;
   height: auto !important;
   min-height: 56px !important;
@@ -23179,11 +23239,11 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #pa
 }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #receipt-status-summary {
   grid-column: 1 / -1 !important;
-  grid-row: 2 !important;
+  grid-row: 1 !important;
 }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .cart-wrapper {
   grid-column: 1 / -1 !important;
-  grid-row: 3 !important;
+  grid-row: 2 !important;
 }
 /* 붙여넣기 버튼이 없는 터치 기기에서는 첨부 버튼이 한 줄을 다 쓴다 */
 @media (pointer: coarse), (hover: none) {
@@ -23195,6 +23255,10 @@ html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .ca
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) {
   grid-template-rows: minmax(0, 1fr) auto auto !important;
 }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn,
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #paste-receipt-btn { grid-row: 1 !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #receipt-status-summary { grid-row: 2 !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) .cart-wrapper { grid-row: 3 !important; }
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn,
 html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #paste-receipt-btn {
   height: auto !important;
@@ -23891,6 +23955,106 @@ html body.ws-app.ws-phone-saved #btn-back { display: none !important; }
 /* '다른 번호로' 버튼이 환영 문구·요약 띠와 겹치지 않게 위쪽 여백 */
 html body.ws-app.ws-phone-saved:is([data-current-screen="main"], [data-current-screen="returnDetails"]) .content-wrapper {
   padding-top: calc(52px + env(safe-area-inset-top)) !important;
+}
+
+/* [2026-12] 휴대폰: 앨범에서 고르기 (사진 찍어서 추가 아래 작은 보조 버튼) */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--ui-panel-2) !important;
+  border: 1px solid var(--ui-line) !important;
+  color: var(--ui-ink-soft) !important;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color .15s ease, transform .3s var(--ui-spring) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn:active {
+  transform: scale(.96) !important;
+  transition: transform .08s ease-out !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+/* 휴대폰: 첨부된 영수증 → 목록 → 사진 찍어서 추가 → 앨범에서 고르기 (반납 안내 바로 위)
+   영수증이 없을 때: 사진 찍어서 추가(크게) → 앨범에서 고르기 → 첨부된 영수증 → 목록 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn) #album-receipt-btn {
+  grid-column: 1 / -1 !important;
+  grid-row: 4 !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn):has(#receipt-cart-container.empty-cart) {
+  grid-template-rows: minmax(0, 1fr) auto auto auto !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn):has(#receipt-cart-container.empty-cart) #add-receipt-btn { grid-row: 1 !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn):has(#receipt-cart-container.empty-cart) #album-receipt-btn { grid-row: 2 !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn):has(#receipt-cart-container.empty-cart) #receipt-status-summary { grid-row: 3 !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#album-receipt-btn):has(#receipt-cart-container.empty-cart) .cart-wrapper { grid-row: 4 !important; }
+
+/* [2026-12] 키오스크: 영수증 올리기 버튼 대신, 영수증이 없을 때만 '휴대폰·PC에서 올려 주세요' 안내 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#kiosk-upload-hint) {
+  grid-template-rows: auto minmax(0, 1fr) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #kiosk-upload-hint { display: none !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #kiosk-upload-hint {
+  display: flex !important;
+  grid-column: 1 / -1 !important;
+  grid-row: 1 !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  padding: 28px 20px;
+  border: 2px dashed var(--ui-line);
+  border-radius: 20px;
+  background: var(--ui-panel-2);
+  text-align: center;
+  color: var(--ui-ink-soft);
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart):has(#kiosk-upload-hint) {
+  grid-template-rows: minmax(0, 1fr) auto auto !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #kiosk-upload-hint .kiosk-upload-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: rgba(37,99,235,.10);
+  color: #2563eb;
+  font-size: 30px;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #kiosk-upload-hint b {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #kiosk-upload-hint span:last-child {
+  font-size: 1rem;
+  font-weight: 600;
+}
+/* 영수증 없이 반납: 주 버튼과 다른 색(회색)으로 '안 썼을 때만'임을 분명히 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #submit-cart-btn.is-unused-return {
+  background: #64748b !important;
+  border-color: #64748b !important;
+  color: #fff !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #tablet-bottom-action-dock #tablet-return-action.is-unused-return:not(:disabled) {
+  background: #64748b !important;
+  border-color: #64748b !important;
+  color: #fff !important;
 }
 </style>
 
