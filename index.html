@@ -21019,6 +21019,7 @@ ${receiptUseTypeHtml}
             const add = document.getElementById('add-receipt-btn');
             if (!add) return;
             add.classList.toggle('drag-over', on && !add.disabled);
+            document.body.classList.toggle('ws-receipt-dragging', on && !add.disabled); // 영수증 영역 전체 강조
             const sub = add.querySelector('.receipt-dropzone-sub');
             if (sub) sub.textContent = on && !add.disabled ? '화면 아무 곳에나 놓으면 영수증이 추가됩니다' : IDLE_TEXT;
         };
@@ -24055,6 +24056,135 @@ html body.ws-app[data-current-screen="returnDetails"] #tablet-bottom-action-dock
   background: #64748b !important;
   border-color: #64748b !important;
   color: #fff !important;
+}
+
+/* =========================================================
+   [2026-12] 영수증 추가 버튼: 누르는 곳이 한눈에 보이게
+   - 주 버튼(사진 찍어서 추가 / 새 영수증 첨부): 파란(학교 남색) 배경 + 흰 글씨
+   - 보조 버튼(앨범에서 고르기 / 캡처 붙여넣기): 흰 배경 + 파란 테두리·글씨
+   - 영수증이 없을 때 큰 버튼: 연한 파랑 + 점선, 아이콘이 천천히 숨쉬듯 (영수증이 들어가면 멈춤)
+   ========================================================= */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn.receipt-dropzone-btn {
+  background: var(--ui-accent) !important;
+  border: 1.5px solid var(--ui-accent) !important;
+  box-shadow: 0 8px 20px -8px var(--ui-accent-glow) !important;
+  color: #fff !important;
+  cursor: pointer !important;
+  transition: background-color .15s ease, box-shadow .2s ease, transform .3s var(--ui-spring) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-dropzone-main { color: #fff !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-dropzone-sub { color: rgba(255,255,255,.78) !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-add-icon {
+  background: #fff !important;
+  color: var(--ui-accent) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-add-icon b { border-color: var(--ui-accent) !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-add-arrow {
+  background: rgba(255,255,255,.18) !important;
+  color: #fff !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn.receipt-dropzone-btn:active:not(:disabled) {
+  background: var(--ui-accent-press) !important;
+  transform: scale(.97) !important;
+  transition: transform .08s ease-out !important;
+}
+
+/* 보조 버튼 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #paste-receipt-btn.receipt-paste-btn,
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn {
+  background: #fff !important;
+  border: 1.5px solid var(--ui-accent) !important;
+  color: var(--ui-accent) !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #paste-receipt-btn.receipt-paste-btn:active:not(:disabled),
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn:active:not(:disabled) {
+  background: var(--ui-accent-soft) !important;
+  transform: scale(.96) !important;
+  transition: transform .08s ease-out !important;
+}
+
+/* 마우스(PC): 올리면 살짝 떠오르고 진해짐 */
+@media (hover: hover) and (pointer: fine) {
+  html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn.receipt-dropzone-btn:hover:not(:disabled) {
+    background: var(--ui-accent-press) !important;
+    border-color: var(--ui-accent-press) !important;
+    box-shadow: 0 12px 26px -8px var(--ui-accent-glow) !important;
+    transform: translateY(-1px) !important;
+  }
+  html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #paste-receipt-btn.receipt-paste-btn:hover:not(:disabled),
+  html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn:hover:not(:disabled) {
+    background: var(--ui-accent-soft) !important;
+    box-shadow: var(--ui-shadow-sm) !important;
+    transform: translateY(-1px) !important;
+  }
+}
+
+/* 못 누르는 상태(빌린 본인이 아닐 때 등) */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn.receipt-dropzone-btn:disabled,
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #paste-receipt-btn.receipt-paste-btn:disabled,
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #album-receipt-btn.receipt-album-btn:disabled {
+  opacity: .45 !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+
+/* 영수증이 없을 때: 큰 버튼은 연한 파랑 + 점선, 가운데 아이콘이 숨쉬듯 */
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn.receipt-dropzone-btn {
+  background: var(--ui-accent-soft) !important;
+  border: 2px dashed var(--ui-accent) !important;
+  box-shadow: none !important;
+  color: var(--ui-ink) !important;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn .receipt-dropzone-main { color: var(--ui-ink) !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn .receipt-dropzone-sub { color: var(--ui-ink-soft) !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn .receipt-add-icon {
+  background: var(--ui-accent) !important;
+  color: #fff !important;
+  animation: ws-add-breathe 2.4s ease-in-out infinite;
+}
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn .receipt-add-icon b { border-color: var(--ui-accent-soft) !important; }
+html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn .receipt-add-arrow {
+  background: var(--ui-accent) !important;
+  color: #fff !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  html body.ws-app[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray:has(#receipt-cart-container.empty-cart) #add-receipt-btn.receipt-dropzone-btn:hover:not(:disabled) {
+    background: #DCE6F5 !important;
+    border-color: var(--ui-accent-press) !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+}
+@keyframes ws-add-breathe {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--ui-accent-ring); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(29, 65, 133, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body.ws-app[data-current-screen="returnDetails"] #screen-return-details #add-receipt-btn .receipt-add-icon { animation: none !important; }
+}
+
+/* PC: 파일을 끌어 오면 영수증 영역 전체가 연한 파랑 + 안내 */
+html body.ws-app.ws-receipt-dragging[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray {
+  position: relative !important;
+}
+html body.ws-app.ws-receipt-dragging[data-current-screen="returnDetails"] #screen-return-details .return-neu-tray::after {
+  content: "여기에 놓으면 영수증이 추가돼요";
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px dashed var(--ui-accent);
+  border-radius: 18px;
+  background: rgba(231, 238, 248, .92);
+  color: var(--ui-accent);
+  font-size: 1.2rem;
+  font-weight: 800;
+  pointer-events: none;
 }
 </style>
 
