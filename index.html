@@ -15026,6 +15026,13 @@ body.ws-app[data-current-screen="login"] #screen-login {
     <div id="loadingMessage" aria-live="polite"></div>
 </div>
 
+<!-- 내선번호·대여·반납 화면 공통 머리줄. 화면 배율(ws-auto-fit)과 상관없이 세 화면 모두 같은 자리·같은 크기로 보이도록
+     .content-wrapper 바깥에 둔다. 보이는 화면은 ws-theme.css 가 정한다. -->
+<header id="ws-app-header" aria-label="우성고 카드 시스템">
+    <img src="./assets/school-mark.png" alt="" class="school-mark ws-app-header__mark">
+    <span class="ws-app-header__title">우성고 카드 시스템</span>
+</header>
+
 <div class="content-wrapper app-initially-hidden" data-ws-region="app-shell">
     <div class="container">
 
@@ -24186,6 +24193,98 @@ html body.ws-app.ws-receipt-dragging[data-current-screen="returnDetails"] #scree
   font-weight: 800;
   pointer-events: none;
 }
+
+/* =========================================================
+   공통 머리줄 (학교 마크 + 우성고 카드 시스템)
+   - 내선번호 · 대여(카드 선택) · 반납 세 화면에서 같은 자리, 같은 크기로 보인다.
+   - 화면마다 배율(ws-auto-fit)이 달라서 .container 안의 제목 줄은 크기가 제각각이 된다.
+     그래서 배율과 상관없는 바깥 고정 머리줄(#ws-app-header)을 쓰고, 원래 제목 줄은 이 세 화면에서 숨긴다.
+   - 내용은 세 화면 모두 '머리줄 바로 아래 + 12px'에서 시작한다(위 기준 정렬).
+     ws-auto-fit-controller.js 가 머리줄 높이만큼 빼고 배율을 정한다.
+   - 휴대폰 · 낮은 창(노트북)에서는 한 줄짜리 작은 머리줄.
+   - 완료 화면 · 잠금화면에서는 보이지 않는다.
+   ========================================================= */
+#ws-app-header {
+  display: none;
+}
+
+html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"]) {
+  --ws-head-h: 124px;
+}
+
+html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"]) #ws-app-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  height: var(--ws-head-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 16px 10px;
+  pointer-events: none;
+  animation: ws-head-in 0.45s ease both;
+}
+
+#ws-app-header .ws-app-header__mark {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+}
+
+#ws-app-header .ws-app-header__title {
+  font-size: 26px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+
+@keyframes ws-head-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 휴대폰 · 낮은 창: 한 줄 [마크] 우성고 카드 시스템 */
+@media (max-height: 759px), (max-width: 599px) {
+  html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"]) {
+    --ws-head-h: 58px;
+  }
+  html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"]) #ws-app-header {
+    flex-direction: row;
+    justify-content: center;
+    gap: 9px;
+    padding: 10px 16px 0;
+    padding-top: max(10px, env(safe-area-inset-top));
+    height: calc(var(--ws-head-h) + env(safe-area-inset-top));
+  }
+  #ws-app-header .ws-app-header__mark {
+    width: 34px;
+    height: 34px;
+  }
+  #ws-app-header .ws-app-header__title {
+    font-size: 19px;
+  }
+}
+
+/* 원래 제목 줄(.container 안)은 이 세 화면에서 숨긴다 */
+html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"]) #main-title-container {
+  display: none !important;
+}
+
+/* 내용은 세 화면 모두 머리줄 아래 같은 높이에서 시작 (위 기준) */
+html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"])[data-current-screen][data-current-screen] .content-wrapper.content-wrapper {
+  padding-top: calc(var(--ws-head-h) + env(safe-area-inset-top, 0px) + 12px) !important;
+  justify-content: flex-start !important;
+}
+
+html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"])[data-current-screen][data-current-screen] .content-wrapper.content-wrapper > .container {
+  transform-origin: top center !important;
+}
 </style>
 
 <script id="ws-auto-fit-controller">
@@ -24276,6 +24375,19 @@ html body.ws-app.ws-receipt-dragging[data-current-screen="returnDetails"] #scree
     }
   }
 
+  /* 화면 위에 고정으로 떠 있는 공통 머리줄(학교 마크 + 우성고 카드 시스템)의 높이.
+     내선번호·대여·반납 화면에서만 보이고, 그만큼 내용이 들어갈 높이가 줄어든다. */
+  function topHeaderHeight() {
+    try {
+      var head = document.getElementById('ws-app-header');
+      if (!head) return 0;
+      if (window.getComputedStyle(head).display === 'none') return 0;
+      return head.offsetHeight || 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
   var wrapper = null;
   var container = null;
   var rafId = 0;
@@ -24303,7 +24415,7 @@ html body.ws-app.ws-receipt-dragging[data-current-screen="returnDetails"] #scree
 
     var viewportH = window.innerHeight || document.documentElement.clientHeight;
     var dockH = bottomDockHeight();
-    var availH = viewportH - SAFE_GAP * 2 - dockH;
+    var availH = viewportH - SAFE_GAP * 2 - dockH - topHeaderHeight();
     var availW = wrapper.clientWidth || window.innerWidth;
     if (availH <= 0 || availW <= 0) return;
 
