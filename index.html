@@ -16196,6 +16196,20 @@ const CardApp = (function() {
             });
         },
         handleServerError: (err) => {
+            /* [2026-12] 끝난 대여(반납·취소·삭제)나 다른 사람이 빌린 카드의 화면에서 영수증을 저장하려 한 경우 */
+            const msg = String((err && err.message) || err || '');
+            if (/SESSION_CLOSED|SESSION_MISMATCH/.test(msg)) {
+                return Swal.fire({
+                    icon: 'info',
+                    title: '이미 끝난 대여예요',
+                    html: '이 카드는 반납됐거나 다른 분이 빌렸어요.<br>처음 화면으로 돌아갈게요.',
+                    confirmButtonText: '확인',
+                    heightAuto: false
+                }).then(() => {
+                    state.forceSyncOnNextUnlock = true;
+                    UIManager.showLockScreen();
+                });
+            }
             return UIManager.showOperationalError({
                 title: '처리 오류',
                 error: err,
@@ -17652,6 +17666,8 @@ const CardApp = (function() {
                     /* @SERVER_API_GROUP_RECEIPT: 영수증/장바구니 저장 */
                     const saveRes = await Api.call('saveCartToMasterFile', {
                         cardId: state.currentReturnCard.id,
+                        // [2026-12] 이번 대여 표시: 끝난 대여(반납·취소·삭제)의 화면에서 늦게 온 저장은 서버가 거절
+                        usageSessionId: state.currentReturnCard?.userInfo?.usageSessionId || '',
                         cartData: Utils.sanitizeReceiptCart(state.receiptCart)
                     });
                     
@@ -19707,11 +19723,16 @@ ${receiptUseTypeHtml}
                                         }
                                     }
                                 } else {
-                                    if (imageInstructionEl) imageInstructionEl.textContent = '이미지 불러오기 실패 · 정보 수정은 가능합니다';
+                                    /* [2026-12] 사진 파일이 정말 없는 경우와 잠깐 못 불러온 경우를 나눠 안내 */
+                                    const err = String((preview && preview.error) || '');
+                                    const gone = /FILE_NOT_FOUND|FILE_TRASHED|NOT_IN_TEMP_FOLDER|找不到|not found|찾을 수 없/i.test(err);
+                                    if (imageInstructionEl) imageInstructionEl.textContent = gone
+                                        ? '원본 사진이 지워졌어요 · 눌러서 사진을 다시 올려 주세요'
+                                        : '사진을 불러오지 못했어요 · 잠시 뒤 다시 열어 주세요';
                                 }
                             } catch (e) {
                                 if (!Swal.isVisible() || Swal.getPopup() !== popup) return;
-                                if (imageInstructionEl) imageInstructionEl.textContent = '이미지 불러오기 실패 · 정보 수정은 가능합니다';
+                                if (imageInstructionEl) imageInstructionEl.textContent = '사진을 불러오지 못했어요 · 잠시 뒤 다시 열어 주세요';
                             }
                         })();
                     }
