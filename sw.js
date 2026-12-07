@@ -2,13 +2,14 @@
    - 항상 인터넷에서 먼저 받아 온다(새로 올린 index.html 이 바로 반영되게).
    - 인터넷이 끊겼을 때만 저장해 둔 화면을 보여 준다.
    - 다른 주소(글꼴 CDN, Cloudflare Worker API)는 건드리지 않는다. */
-const CACHE = 'ws-cardapp-v4';
+const CACHE = 'ws-cardapp-v5';
 const CORE = [
   './',
   './index.html',
   './gate.html',
   './manifest.json',
   './assets/icon-192.png',
+  './assets/school-mark.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png'
 ];

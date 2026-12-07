@@ -12372,6 +12372,118 @@ body[data-current-screen="confirmation"].confirmation-result-mode .confirm-timer
   }
 }
 
+/* =========================================================
+   [2026-12] 완료 화면 간소형 (.ws-done)
+   대여 = 파랑, 반납 = 초록. 체크 + 이름 한 줄 + 설명 한 줄 + 아래 얇은 막대
+   ========================================================= */
+#screen-confirmation.ws-done { --done: #2563eb; --done-soft: rgba(37,99,235,0.12); --done-ring: rgba(37,99,235,0.10); }
+#screen-confirmation.ws-done--return { --done: #0f9f6e; --done-soft: rgba(15,159,110,0.13); --done-ring: rgba(15,159,110,0.10); }
+#screen-confirmation.ws-done { cursor: pointer; transition: opacity .25s ease; }
+#screen-confirmation.ws-done.is-hiding { opacity: 0; }
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .confirmation-container {
+  gap: 14px;
+  padding: 24px 18px 20px;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .confirmation-icon-wrapper {
+  width: 112px;
+  height: 112px !important;
+  margin: 0 auto 6px;
+  background: var(--done);
+  border: none;
+  box-shadow: 0 18px 40px var(--done-soft), 0 0 0 12px var(--done-ring) !important;
+  animation: confirm-pop-bounce .5s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .animated-check {
+  width: 70px;
+  height: 70px !important;
+  stroke: #fff;
+  stroke-width: 5;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .animated-check path {
+  animation: confirm-draw-check .38s ease-out .22s forwards;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .confirmation-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 6vw, 2.6rem);
+  line-height: 1.2;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  word-break: keep-all;
+}
+#screen-confirmation.ws-done .ws-done-verb { color: var(--done); }
+#screen-confirmation.ws-done.ws-done--overseas .ws-done-name { color: #dc2626; }
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done #confirmation-details {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  box-shadow: none !important;
+  animation: none;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done #confirmation-details::before,
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done #confirmation-details::after { display: none; content: none; }
+#screen-confirmation.ws-done .ws-done-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--done-soft);
+  color: var(--done);
+  font-size: 1rem;
+  font-weight: 800;
+}
+#screen-confirmation.ws-done .ws-done-sub {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #475569;
+}
+body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done #confirmation-countdown {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#screen-confirmation.ws-done .ws-done-bar {
+  width: min(220px, 60%);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148,163,184,0.25);
+  overflow: hidden;
+}
+#screen-confirmation.ws-done .ws-done-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--done);
+  transform-origin: left center;
+  animation-name: ws-done-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+#screen-confirmation.ws-done .ws-done-hint {
+  font-size: .9rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+@media (max-height: 680px) {
+  body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .confirmation-icon-wrapper { width: 88px; height: 88px !important; }
+  body.confirmation-result-mode[data-current-screen] #screen-confirmation.ws-done .animated-check { width: 56px; height: 56px !important; }
+}
+@keyframes ws-done-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  #screen-confirmation.ws-done .ws-done-bar > span { animation: none; }
+}
+
+
 
 /* source: ws-return-summary-balanced-v2 */
 /* Smaller centered return terminal panel. */
@@ -14802,7 +14914,7 @@ body.ws-app[data-current-screen="login"] #screen-login {
     <div class="lock-content">
         <div id="glass-card-container">
             <div id="glass-card">
-                <div class="card-top"><div class="card-chip"></div><img src="./assets/icon-192.png" alt="우성고 마크" class="school-mark school-mark--card"></div>
+                <div class="card-top"><div class="card-chip"></div><img src="./assets/school-mark.png" alt="우성고 마크" class="school-mark school-mark--card"></div>
                 <div class="card-middle"><div class="card-number">**** **** **** 9105</div></div>
                 <div class="card-bottom"><div class="card-holder">WOOSUNG HIGH SCHOOL</div><i class="fa-solid fa-wifi card-nfc"></i></div>
             </div>
@@ -14819,7 +14931,7 @@ body.ws-app[data-current-screen="login"] #screen-login {
                 <circle class="ws-logo-ring-fill" id="loader-ring-fill" cx="64" cy="64" r="56"></circle>
             </svg>
             <div class="ws-logo-ring-mark-wrap">
-                <img src="./assets/icon-192.png" alt="우성고 마크" class="school-mark ws-logo-ring-mark">
+                <img src="./assets/school-mark.png" alt="우성고 마크" class="school-mark ws-logo-ring-mark">
             </div>
         </div>
         <div class="ws-pulse-loader-title" id="loader-title-main">데이터 불러오는 중</div>
@@ -14919,7 +15031,7 @@ body.ws-app[data-current-screen="login"] #screen-login {
 
 <div id="main-title-container" class="hidden">
             <div class="inset-box">
-                <img src="./assets/icon-192.png" alt="우성고 마크" class="school-mark school-mark--title">
+                <img src="./assets/school-mark.png" alt="우성고 마크" class="school-mark school-mark--title">
                 <h2>우성고 카드 시스템</h2>
             </div>
         </div>
@@ -16339,74 +16451,77 @@ const CardApp = (function() {
         },
         /* =========================================================
         @SUBSECTION: JS_UI_MANAGER_CONFIRMATION_SCREEN
-        완료 화면 표시, 카운트다운, 잠금 화면 자동 복귀
+        완료 화면 표시(간소형), 3초 뒤 또는 화면 누르면 잠금 화면 복귀
         ========================================================= */
-        showConfirmationScreen: (title, detailsHtml) => {
+        /* [2026-12] 완료 화면을 간소하게
+           - 큰 체크 + "우성고카드3 대여 완료" 한 줄 + 작은 설명 한 줄 (표 없음)
+           - 대여는 파랑, 반납은 초록 (아이콘도 나가는/들어오는 모양)
+           - 숫자 카운트다운 대신 아래 얇은 막대가 3초 동안 줄어듦
+           - 화면 아무 곳이나 누르면 바로 첫 화면으로
+           시트 기록은 이 화면과 상관없이 뒤에서 계속 진행된다(실패하면 따로 안내). */
+        showConfirmationScreen: (opts) => {
+            const o = opts || {};
+            const kind = o.kind === 'return' ? 'return' : 'rent';
+            const DONE_MS = 3000;
+            const screenEl = document.getElementById('screen-confirmation');
+            const card = (state.allCardData || []).find(c => c.id === o.cardId);
+            const cardName = (card && (card.displayName || card.name)) || String(o.cardId || '').replace('-', '') || '카드';
+            const isOverseas = /해외/.test(String(o.cardId || '') + cardName);
+
             document.body.classList.add('confirmation-result-mode');
             Utils.haptic([30, 50, 30]);
-            document.getElementById('confirmation-title').textContent = title;
-            document.getElementById('confirmation-details').innerHTML = detailsHtml;
+            screenEl.classList.remove('ws-done--rent', 'ws-done--return', 'ws-done--overseas', 'is-hiding');
+            screenEl.classList.add('ws-done', 'ws-done--' + kind);
+            if (isOverseas) screenEl.classList.add('ws-done--overseas');
+
+            const tag = kind === 'return'
+                ? '<i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> 카드 반납'
+                : '<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> 카드 대여';
+            document.getElementById('confirmation-title').innerHTML =
+                `<span class="ws-done-name">${Utils.esc(cardName)}</span> <span class="ws-done-verb">${kind === 'return' ? '반납' : '대여'} 완료</span>`;
+            document.getElementById('confirmation-details').innerHTML =
+                `<div class="ws-done-tag">${tag}</div>` +
+                (o.sub ? `<div class="ws-done-sub">${Utils.esc(o.sub)}</div>` : '');
+            const cd = document.getElementById('confirmation-countdown');
+            cd.innerHTML = `
+                <div class="ws-done-bar" aria-hidden="true"><span style="animation-duration:${DONE_MS}ms"></span></div>
+                <div class="ws-done-hint">화면을 누르면 바로 넘어가요</div>`;
+
             UIManager.showScreen('confirmation');
             clearTransitionTimers();
 
-            const totalSec = 5;
-            let sec = totalSec;
-            const cd = document.getElementById('confirmation-countdown');
-            const ringDash = 201;
-
-            const showAppToast = (message) => {
-                try {
-                    document.querySelectorAll('.app-toast').forEach(el => el.remove());
-                    const toast = document.createElement('div');
-                    toast.className = 'app-toast';
-                    toast.innerHTML = `<i class="fa-solid fa-circle-info"></i><span>${Utils.esc(message)}</span>`;
-                    document.body.appendChild(toast);
-                    requestAnimationFrame(() => toast.classList.add('show'));
-                    setTimeout(() => {
-                        toast.classList.remove('show');
-                        setTimeout(() => toast.remove(), 280);
-                    }, 1800);
-                } catch (_) {}
-            };
-
+            let left = false;
+            const shownAt = Date.now();
             const returnNow = () => {
+                if (left) return;
+                left = true;
                 clearTransitionTimers();
-                if (cd) {
-                    cd.innerHTML = '<div class="confirm-timer-caption">첫 화면으로 복귀 중...</div>';
-                }
-                showAppToast('첫 화면으로 복귀합니다');
-                document.getElementById('screen-confirmation').classList.add('is-hiding');
+                document.removeEventListener('pointerdown', onTap, true);
+                screenEl.classList.add('is-hiding');
                 /* [2026-08 수정] confirmation-result-mode 제거를 페이드아웃이 끝난 뒤로 미룹니다.
                    먼저 제거하면 숨겨져 있던 타이틀/뒤로가기 버튼이 되살아나며
                    화면이 사라지는 도중에 레이아웃이 밀려 스크롤 잔상처럼 보였습니다. */
                 state.confirmLeaveTimeout2 = setTimeout(() => {
                     document.body.classList.remove('confirmation-result-mode');
+                    screenEl.classList.remove('is-hiding');
                     state.forceSyncOnNextUnlock = true;
                     UIManager.showLockScreen();
                 }, 250);
             };
-
-            const renderCountdown = () => {
-                const ratio = Math.max(0, Math.min(1, (totalSec - sec) / totalSec));
-                const offset = Math.round(ringDash * ratio);
-                cd.innerHTML = `
-                    <div class="confirm-circular-timer" aria-label="${sec}초 뒤 복귀">
-                        <svg viewBox="0 0 74 74" aria-hidden="true">
-                            <circle class="confirm-timer-bg" cx="37" cy="37" r="32"></circle>
-                            <circle class="confirm-timer-ring" cx="37" cy="37" r="32" style="stroke-dashoffset:${offset}"></circle>
-                        </svg>
-                        <div class="confirm-timer-text">${sec}</div>
-                    </div>
-                    <div class="confirm-timer-caption">${sec}초 뒤 첫 화면으로 복귀</div>
-                `;
+            /* 화면 아무 곳이나 누르면 바로 복귀. 완료 버튼을 누른 손가락이 그대로 닿는 경우는 무시(0.4초) */
+            const onTap = (e) => {
+                if (left || document.body.dataset.currentScreen !== 'confirmation') {
+                    document.removeEventListener('pointerdown', onTap, true);
+                    return;
+                }
+                if (Date.now() - shownAt < 400) return;
+                if (e.target && e.target.closest && e.target.closest('.swal2-container')) return; // 오류 안내 창은 건드리지 않음
+                returnNow();
             };
-
-            renderCountdown();
-            state.countdownInterval = setInterval(() => {
-                sec--;
-                if (sec > 0) renderCountdown();
-                else returnNow();
-            }, 1000);
+            if (UIManager._doneTapHandler) document.removeEventListener('pointerdown', UIManager._doneTapHandler, true);
+            UIManager._doneTapHandler = onTap;
+            document.addEventListener('pointerdown', onTap, true);
+            state.confirmLeaveTimeout1 = setTimeout(returnNow, DONE_MS);
         }
     };
     /* ===== KEYPAD LOGIC ===== */
@@ -16473,8 +16588,10 @@ const CardApp = (function() {
                 return String(value || '').trim();
             };
             const busyStatuses = ['사용중', '신청중', '반납처리중'];
-            const available = state.allCardData.filter(c => normalizeCardStatus(c.status) === '사용가능').length;
-            const inUse = state.allCardData.filter(c => busyStatuses.includes(normalizeCardStatus(c.status))).length;
+            /* [2026-12] 전용사용자가 지정된 카드(예: 교장선생님 전용)는 그 사람만 쓰므로 숫자에서 뺀다 */
+            const countable = state.allCardData.filter(c => !(CardLogic.getCardAllowedUsers(c).length > 0));
+            const available = countable.filter(c => normalizeCardStatus(c.status) === '사용가능').length;
+            const inUse = countable.filter(c => busyStatuses.includes(normalizeCardStatus(c.status))).length;
             const elAvail = document.getElementById('dash-available');
             const elInuse = document.getElementById('dash-inuse');
             const hasData = state.allCardData.length > 0;
@@ -18388,11 +18505,7 @@ const CardApp = (function() {
             CardLogic.enqueuePendingRentRequest(item);
             CardLogic.applyOptimisticRentState(item);
             CardLogic.closeMorphOverlay();
-            UIManager.showConfirmationScreen('신청 완료',
-                Utils.createDetailRow('카드번호', id)+
-                Utils.createDetailRow('사용자', names)+
-                Utils.createDetailRow('사용 목적', purpose)
-            );
+            UIManager.showConfirmationScreen({ kind: 'rent', cardId: id, sub: purpose });
             CardLogic._rentInFlight = false;
 
             CardLogic.runRentRequestWithRetry(item, { silent: false }).catch(console.error);
@@ -20063,7 +20176,7 @@ ${receiptUseTypeHtml}
             }
             
             if (!state.receiptCart.length) {
-                const ok = await Swal.fire({title:'영수증 없음',text:'영수증 없이 반납하시겠습니까?',icon:'warning',showCancelButton:true,confirmButtonText:'영수증 없이 반납',cancelButtonText:'취소'});
+                const ok = await Swal.fire({title:'영수증 없음',text:'영수증 없이 반납하시겠습니까?',icon:'warning',showCancelButton:true,confirmButtonText:'사용하지 않고 반납 (0원)',cancelButtonText:'취소'});
                 if (!ok.isConfirmed) return;
             }
 
@@ -20097,11 +20210,14 @@ ${receiptUseTypeHtml}
                 CardLogic.applyOptimisticReturnState(params.cardNumber);
 
                 const returnTotalAmount = (state.receiptCart || []).reduce((sum, it) => sum + (Number(it?.amount || 0) || 0), 0);
-                UIManager.showConfirmationScreen('반납 처리 완료',
-                    Utils.createDetailRow('카드번호', params.cardNumber) +
-                    Utils.createDetailRow('영수증', `${state.receiptCart.length}건 접수`) +
-                    Utils.createDetailRow('금액', `${Utils.nfKR.format(returnTotalAmount)}원`)
-                );
+                const receiptCount = (state.receiptCart || []).length;
+                UIManager.showConfirmationScreen({
+                    kind: 'return',
+                    cardId: params.cardNumber,
+                    sub: receiptCount
+                        ? `영수증 ${receiptCount}건 · ${Utils.nfKR.format(returnTotalAmount)}원`
+                        : '사용하지 않음 · 0원'
+                });
                 state.forceSyncOnNextUnlock = true;
             } finally {
                 CardLogic._submitInFlight = false;
