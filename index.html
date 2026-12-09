@@ -14921,6 +14921,21 @@ body.ws-app[data-current-screen="login"] #screen-login {
         </div>
         <p class="lock-text" id="lock-text-instruction">카드 정보를 불러오는 중...</p>
     </div>
+    <!-- 행정실 태블릿(관리자 메뉴에서 지정한 기기)에서만: 잠금화면 카드를 누르면 나오는 카드 목록.
+         카드를 누르면 내선번호 화면으로 넘어간다 (lock.js KioskBoard). -->
+    <div id="kiosk-board" class="kiosk-board" aria-label="카드 현황">
+        <div class="kb-head" id="kb-head">
+            <img src="./assets/school-mark.png" alt="" class="school-mark kb-head-mark">
+            <span class="kb-head-title">우성고 카드 시스템</span>
+        </div>
+        <div class="kb-counts">
+            <span class="kb-count is-ok"><i aria-hidden="true"></i>대여 가능 <b id="kb-count-ok">-</b></span>
+            <span class="kb-count is-busy"><i aria-hidden="true"></i>사용 중 <b id="kb-count-busy">-</b></span>
+        </div>
+        <div class="kb-grid" id="kb-grid"></div>
+        <p class="kb-text" id="kb-text">카드 정보를 불러오는 중...</p>
+        <button type="button" class="kb-home" id="kb-home"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> 처음으로</button>
+    </div>
 </div>
 
 <div id="welcome-screen" class="hidden" data-ws-region="welcome-loader">
@@ -15045,6 +15060,13 @@ body.ws-app[data-current-screen="login"] #screen-login {
 
 <div id="screen-login" class="screen hidden" data-ws-screen="login">
             <div class="main-frame login-frame">
+
+<!-- 행정실 태블릿: 카드 목록에서 고른 카드 (body.ws-kiosk-pick 일 때만 보임) -->
+<div id="kiosk-pick-banner" class="kiosk-pick-banner">
+    <span class="kpb-card" aria-hidden="true"><span class="kpb-chip"></span></span>
+    <span class="kpb-copy"><b id="kiosk-pick-name"></b><span id="kiosk-pick-mode"></span></span>
+    <button type="button" id="kiosk-pick-cancel" class="kpb-cancel">다른 카드</button>
+</div>
 
 <div class="header-dashboard">
     <div class="stat-item">
@@ -15308,7 +15330,8 @@ const CardApp = (function() {
     - 입력 없음 자동 잠금: 기기 구분 없이 5분으로 통일
     - 태블릿 탭/앱 복귀 잠금: visibilitychange + isKioskTabletDevice() 조건에서만 실행
     ========================================================= */
-    const getInactivityLimitMs = () => 5 * 60 * 1000;
+    // 행정실 태블릿은 여러 사람이 쓰는 기기라 2분 동안 아무도 안 쓰면 카드 목록으로 돌아간다
+    const getInactivityLimitMs = () => (OfficeKiosk.isOn() ? 2 : 5) * 60 * 1000;
     const CARD_APPEAR_DELAY_MS = 50;
     const readDesignToken = (name, fallback) => {
         try {
@@ -16059,6 +16082,29 @@ const CardApp = (function() {
         }
     };
     /* =========================================================
+    @SUBSECTION: JS_OFFICE_KIOSK
+    행정실 태블릿 지정 (관리자 메뉴 → '이 기기를 행정실 태블릿으로 지정').
+    지정된 기기만: 첫 화면이 카드 목록(lock.js KioskBoard), 반납 화면은 '확인 + 반납'만(영수증 올리기 없음),
+    영수증 없이도 반납 제출 가능. 지정은 이 기기 브라우저에 저장된다(브라우저 데이터를 지우면 다시 지정).
+    ========================================================= */
+    const OfficeKiosk = {
+        KEY: 'ws_office_kiosk_v1',
+        isOn() {
+            if (PhoneMode.isPhone()) return false;
+            try { return localStorage.getItem(this.KEY) === '1'; } catch (e) { return false; }
+        },
+        set(on) {
+            try {
+                if (on) localStorage.setItem(this.KEY, '1');
+                else localStorage.removeItem(this.KEY);
+            } catch (e) {}
+            this.syncClasses();
+        },
+        syncClasses() {
+            try { document.body.classList.toggle('ws-office-kiosk', this.isOn()); } catch (e) {}
+        }
+    };
+    /* =========================================================
     @SUBSECTION: JS_STATE_TIMER_HELPERS
     확인 화면 countdown/전환 타이머 정리 helper
     ========================================================= */
@@ -16265,6 +16311,9 @@ const CardApp = (function() {
             state.pendingReturnRequestId = null;
             state.pendingReturnRequestCardId = null;
             state.loginTyping = false;
+            state.kioskPick = null;
+            KioskBoard.syncPickUi();
+            KioskBoard.close();
             UIManager.resetLoginUi();
             if (elements.keypadDisplay) KeypadLogic.renderDisplay();
             UIManager.hideAllScreens();
@@ -16296,6 +16345,8 @@ const CardApp = (function() {
             setTimeout(() => { try { LockGate.wait(InitialDataPreload.refresh('show-lock-screen')); } catch(e) {} }, 80);
         },
         resetToLogin: () => {
+            // 행정실 태블릿의 '처음'은 내선번호 화면이 아니라 카드 목록이다
+            if (OfficeKiosk.isOn()) return UIManager.showLockScreen();
             clearTransitionTimers();
             try { CardLogic.cleanupPurposeFlight && CardLogic.cleanupPurposeFlight(); } catch(e) {}
             document.body.style.pointerEvents = 'auto';
@@ -16961,6 +17012,15 @@ const CardApp = (function() {
                 }
                 state.enteredUsers.push({ extension: ext, name: user.name, role: user.role });
             }
+            // 행정실 태블릿: 카드 목록에서 고른 카드와 이 사람이 맞는지 먼저 본다 (반납은 빌린 분 본인만)
+            if (state.kioskPick && !(await KioskBoard.checkBeforeScan())) {
+                state.enteredUsers = [];
+                state.keypadValues = [null,null,null,null];
+                state.activeDigitIndex = 0;
+                KeypadLogic.renderDisplay();
+                KeypadLogic.renderLoginUserTags();
+                return;
+            }
             // 휴대폰에서 처음 로그인하면: 이 폰에서 기억할지 묻는다 (다음부터 번호 없이 바로 시작)
             if (PhoneMode.isPhone() && !PhoneMode.getSaved() && state.enteredUsers[0]) {
                 await KeypadLogic.askRememberOnPhone(state.enteredUsers[0]);
@@ -16991,10 +17051,15 @@ const CardApp = (function() {
             // 해당 사용자의 반납 후보 카드 savedCart를 최우선으로 한 번 더 당깁니다.
             // 별도 대기 화면을 만들지 않고 기존 스캔 시간을 데이터 준비 시간으로 활용합니다.
             const mainUser = state.enteredUsers[0].name;
+            // 행정실 태블릿에서 카드를 먼저 고른 경우: 그 카드로 바로 대여 / 반납
+            const kioskPick = state.kioskPick;
+            const findPickCard = () => (state.allCardData || []).find(c => kioskPick && c.id === kioskPick.cardId) || null;
             let prioritySavedCartPromise = Promise.resolve({});
-            let predictedReturnCard = Array.isArray(state.allCardData)
-                ? state.allCardData.find(c => c.status === "사용중" && c.userInfo && c.userInfo.userName.includes(mainUser))
-                : null;
+            let predictedReturnCard = kioskPick
+                ? (kioskPick.mode === 'return' ? findPickCard() : null)
+                : (Array.isArray(state.allCardData)
+                    ? state.allCardData.find(c => c.status === "사용중" && c.userInfo && c.userInfo.userName.includes(mainUser))
+                    : null);
             if (predictedReturnCard && predictedReturnCard.id) {
                 prioritySavedCartPromise = SavedCartPrefetch.ensureForCard(predictedReturnCard.id);
             }
@@ -17013,7 +17078,33 @@ const CardApp = (function() {
                 UIManager.setLoading(false);
                 state.syncPromise = null;
             }
-            const cardToReturn = state.allCardData.find(c => c.status === "사용중" && c.userInfo && c.userInfo.userName.includes(mainUser));
+            let cardToReturn = state.allCardData.find(c => c.status === "사용중" && c.userInfo && c.userInfo.userName.includes(mainUser));
+            if (kioskPick) {
+                const picked = findPickCard();
+                cardToReturn = (kioskPick.mode === 'return' && picked && picked.status === '사용중') ? picked : null;
+                state.kioskPick = null;
+                KioskBoard.syncPickUi();
+                if (kioskPick.mode === 'return' && !cardToReturn) {
+                    await Swal.fire({ icon: 'info', title: '카드 상태가 바뀌었어요', text: '카드 목록을 새로 불러올게요.', confirmButtonText: '확인', heightAuto: false });
+                    state.forceSyncOnNextUnlock = true;
+                    UIManager.showLockScreen();
+                    return;
+                }
+                if (kioskPick.mode === 'rent') {
+                    const ok = picked && KioskBoard.kindOf(picked) === 'available';
+                    if (!ok) {
+                        Swal.fire({ icon: 'info', title: '방금 다른 분이 빌렸어요', text: '다른 카드를 골라 주세요.', confirmButtonText: '확인', heightAuto: false });
+                    } else {
+                        // 카드 목록이 뜬 뒤, 고른 카드에서 사용 목적 창이 바로 열린다
+                        setTimeout(() => {
+                            if (state.currentScreen !== 'main') return;
+                            const el = [...elements.cardGrid.querySelectorAll('.card-item-wrapper[data-card-id]')]
+                                .find(x => x.dataset.cardId === picked.id);
+                            if (el) CardLogic.openPurposeFlight(picked, el);
+                        }, 450);
+                    }
+                }
+            }
             if (cardToReturn) {
                 if (!predictedReturnCard || predictedReturnCard.id !== cardToReturn.id) {
                     prioritySavedCartPromise = SavedCartPrefetch.ensureForCard(cardToReturn.id);
@@ -18012,6 +18103,26 @@ const CardApp = (function() {
                 .filter(c => ['사용중', '대여중', '신청중'].includes(norm(c.status)))
                 .sort((a, b) => String(a.id).localeCompare(String(b.id), 'ko', { numeric: true }));
         },
+        /* 관리자 메뉴: 이 기기를 행정실 태블릿으로 지정 / 해제 */
+        async toggleOfficeKiosk() {
+            const on = !OfficeKiosk.isOn();
+            const r = await Swal.fire({
+                title: on ? '행정실 태블릿으로 지정할까요?' : '지정을 해제할까요?',
+                html: on
+                    ? '이 기기의 첫 화면이 <b>카드 목록</b>으로 바뀌어요.<br>카드를 누르고 내선번호를 넣어 대여·반납해요.<br>영수증 올리기는 휴대폰·PC 에서 해요.'
+                    : '이 기기의 첫 화면이 다시 <b>내선번호 입력</b>으로 돌아가요.',
+                showCancelButton: true,
+                confirmButtonText: on ? '지정하기' : '해제하기',
+                cancelButtonText: '취소',
+                reverseButtons: true,
+                heightAuto: false
+            });
+            if (!r.isConfirmed) { CardLogic.openAdminMenu(); return; }
+            OfficeKiosk.set(on);
+            await Swal.fire({ icon: 'success', title: on ? '지정했어요' : '해제했어요', showConfirmButton: false, timer: 1300, heightAuto: false });
+            state.forceSyncOnNextUnlock = true;
+            UIManager.showLockScreen();
+        },
         async openAdminMenu() {
             if (!state.isAdminMode) return;
             const cards = CardLogic.getRentedCardsForAdmin();
@@ -18028,15 +18139,26 @@ const CardApp = (function() {
                     <button type="button" class="ws-admin-cancel-btn" data-card-id="${Utils.esc(c.id)}">대여 취소</button>
                 </div>`;
             }).join('');
+            const kioskOn = OfficeKiosk.isOn();
+            const deviceRow = PhoneMode.isPhone() ? '' : `<div class="ws-admin-device">
+                    <div class="ws-admin-row-main">
+                        <b>이 기기</b>
+                        <span>${kioskOn ? '행정실 태블릿으로 지정됨 · 첫 화면이 카드 목록' : '일반 기기 · 첫 화면이 내선번호'}</span>
+                    </div>
+                    <button type="button" class="ws-admin-kiosk-btn${kioskOn ? ' is-on' : ''}">${kioskOn ? '지정 해제' : '행정실 태블릿으로 지정'}</button>
+                </div>`;
             await Swal.fire({
                 title: '관리자 메뉴',
                 html: `<p class="ws-admin-lead">신청만 하고 카드를 받아 가지 않았을 때 대여를 취소해요.<br>영수증이 들어 있는 카드는 취소되지 않아요.</p>
-                       <div class="ws-admin-list">${rows || '<p class="ws-admin-empty">지금 대여 중인 카드가 없어요.</p>'}</div>`,
+                       <div class="ws-admin-list">${rows || '<p class="ws-admin-empty">지금 대여 중인 카드가 없어요.</p>'}</div>
+                       ${deviceRow}`,
                 customClass: { popup: 'ws-admin-swal' },
                 showConfirmButton: false,
                 showCloseButton: true,
                 heightAuto: false,
                 didOpen: (popup) => {
+                    const kioskBtn = popup.querySelector('.ws-admin-kiosk-btn');
+                    if (kioskBtn) kioskBtn.addEventListener('click', () => CardLogic.toggleOfficeKiosk());
                     popup.querySelectorAll('.ws-admin-cancel-btn').forEach(btn => {
                         btn.addEventListener('click', () => {
                             const card = cards.find(c => String(c.id) === btn.dataset.cardId);
@@ -18766,7 +18888,8 @@ const CardApp = (function() {
                (아무 때나 Ctrl+V 로 받던 방식은 작은 캡처가 그대로 들어가 OCR 이 자주 실패해서 뺐다) */
             /* [2026-12] 키오스크(행정실 태블릿)는 '올린 영수증 확인 + 반납'만 한다.
                영수증 올리기(첨부·붙여넣기·사진 바꾸기)는 휴대폰·PC 에서. 글자 고치기와 지우기(X)는 된다. */
-            const isKioskReturn = document.body.classList.contains('office-tablet-portrait') && !PhoneMode.isPhone();
+            // [2026-12] 관리자 메뉴에서 '행정실 태블릿'으로 지정한 기기만 (개인 태블릿은 PC·휴대폰과 같게)
+            const isKioskReturn = OfficeKiosk.isOn();
             state.kioskReturnMode = isKioskReturn;
             let kioskHint = null;
             if (isKioskReturn) {
@@ -18796,7 +18919,7 @@ const CardApp = (function() {
             guide.className = 'submit-guide';
             guide.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> <b>내용(상세 내역)</b>이 비어있는 영수증이 있습니다.';
             let subEl = null;
-            const isTabletReturnStation = document.body.classList.contains('office-tablet-portrait');
+            const isTabletReturnStation = OfficeKiosk.isOn();
             if (state.isAdminMode || isTabletReturnStation) {
                 const sub = document.createElement('button');
                 sub.id='submit-cart-btn';
@@ -18904,7 +19027,7 @@ const CardApp = (function() {
             CardLogic.updateReceiptBatchProgressUI();
             const submitBtn = document.getElementById('submit-cart-btn');
             if (submitBtn) {
-                const isTabletReturnStation = document.body.classList.contains('office-tablet-portrait');
+                const isTabletReturnStation = OfficeKiosk.isOn();
                 // The office tablet keeps submission available so a tap can show
                 // the existing missing-receipt / missing-detail confirmation flow.
                 submitBtn.disabled = isTabletReturnStation
@@ -20645,6 +20768,7 @@ ${receiptUseTypeHtml}
             elements.lockScreen.dataset.gate = gate;
             const text = document.getElementById('lock-text-instruction');
             if (text) text.textContent = this.TEXT[gate];
+            KioskBoard.render();
             // 준비되는 순간 카드가 한 번 톡 튀어 '이제 눌러도 된다'를 알린다
             if (prev === 'loading' && gate === 'ready') {
                 const card = elements.glassCardContainer;
@@ -20681,12 +20805,215 @@ ${receiptUseTypeHtml}
         }
     };
 
+    /* =========================================================
+    @SUBSECTION: JS_KIOSK_BOARD
+    행정실 태블릿: 잠금화면 카드를 누르면 나오는 카드 목록 (대여 가능 / 사용 중).
+    - 태블릿 화면은 대부분 꺼져 있다가 켜지므로, 처음은 다른 기기와 같은 잠금화면 카드.
+      카드를 누르는 순간 받아 둔 정보가 10초보다 오래됐으면 새로 받고, 받는 동안은 카드 목록이 흐리게 눌리지 않는다.
+    - 카드 목록에서 2분 동안 아무것도 안 하면 잠금화면으로 돌아간다. 떠 있는 동안은 1분마다 새로 받는다.
+    - 대여 가능 카드를 누르면: 내선번호 → 사용 목적 → 대여
+    - 사용 중 카드를 누르면: 빌린 분 본인 내선번호 → 영수증 확인 → 반납 (대신 반납 없음)
+    - 미리 휴대폰·PC로 신청한 카드도 그냥 '사용 중'으로 보인다 (수령 대기 단계 없음)
+    - 전용 카드(교장선생님 카드 등 전용사용자가 정해진 카드)는 보이지 않는다
+    - 사람 이름은 보여 주지 않는다 (누구나 보는 화면)
+    - 잠금화면 준비 상태(LockGate)를 그대로 따른다: 최신 정보를 받는 동안에는 눌러도 반응하지 않는다
+    ========================================================= */
+    const KioskBoard = {
+        POLL_MS: 60 * 1000,
+        FRESH_MS: 10 * 1000,
+        IDLE_MS: 2 * 60 * 1000,
+        _poll: null,
+        _idle: null,
+        _bound: false,
+        isOpen() { return document.body.classList.contains('ws-kiosk-board-open'); },
+        // 잠금화면 카드를 눌렀을 때 (handleLockScreenClick)
+        open() {
+            if (this.isOpen()) return;
+            // 카드를 누른 손가락이 떼어질 때 생기는 click 이 바로 아래 카드 목록을 누르지 않게
+            state.unlockGhostClickUntil = Date.now() + 500;
+            document.body.classList.add('ws-kiosk-board-open');
+            this.render();
+            // 이미 받는 중(loading)이면 그 결과를 기다린다
+            if (state.lockGate !== 'loading' && Date.now() - (state.lastSyncTs || 0) > this.FRESH_MS) LockGate.refresh('kiosk-board-open');
+            this.bumpIdle();
+            this.startPoll();
+        },
+        close() {
+            document.body.classList.remove('ws-kiosk-board-open');
+            if (this._idle) { clearTimeout(this._idle); this._idle = null; }
+            if (this._poll) { clearInterval(this._poll); this._poll = null; }
+        },
+        bumpIdle() {
+            if (this._idle) clearTimeout(this._idle);
+            this._idle = setTimeout(() => {
+                this._idle = null;
+                if (this.isOpen() && state.currentScreen === 'lock' && !state.isAppActive) this.close();
+            }, this.IDLE_MS);
+        },
+        norm(s) { return String(s || '').replace(/\s+/g, ''); },
+        kindOf(card) {
+            const s = this.norm(card && card.status);
+            if (s === '사용가능' || s === '대여가능' || s === '가능') return 'available';
+            if (s === '사용중' || s === '대여중' || s === '신청중') return 'inuse';
+            return 'busy';
+        },
+        boardCards() {
+            const list = Array.isArray(state.allCardData) ? state.allCardData : [];
+            return list
+                .filter(c => CardLogic.getCardAllowedUsers(c).length === 0)
+                .sort((a, b) => {
+                    if (String(a.id).includes('해외')) return 1;
+                    if (String(b.id).includes('해외')) return -1;
+                    return parseInt(String(a.id).replace(/\D/g, ''), 10) - parseInt(String(b.id).replace(/\D/g, ''), 10);
+                });
+        },
+        render() {
+            if (!OfficeKiosk.isOn()) return;
+            this.bind();
+            const grid = document.getElementById('kb-grid');
+            const text = document.getElementById('kb-text');
+            if (!grid) return;
+            const cards = this.boardCards();
+            const gate = state.lockGate || 'loading';
+            let ok = 0, busy = 0;
+            grid.innerHTML = cards.map(card => {
+                const kind = this.kindOf(card);
+                if (kind === 'available') ok++; else busy++;
+                const overseas = /해외/.test(String(card.id || '') + String(card.displayName || ''));
+                const raw = card.userInfo && card.userInfo.receiveDate ? String(card.userInfo.receiveDate) : '';
+                const date = raw ? raw.slice(5, 10).replace('-', '/') : '';
+                const stateText = kind === 'available' ? '대여 가능'
+                    : (kind === 'inuse' ? ['사용 중', date].filter(Boolean).join(' · ') : '반납 처리 중');
+                return `<button type="button" class="kb-card is-${kind}${overseas ? ' is-overseas' : ''}" data-card-id="${Utils.esc(card.id)}">
+                    <span class="kb-card-top"><span class="kb-chip"></span>${overseas ? '<i class="fa-solid fa-globe" aria-hidden="true"></i>' : ''}</span>
+                    <span class="kb-name">${Utils.esc(card.displayName || card.id)}</span>
+                    <span class="kb-state"><i aria-hidden="true"></i>${Utils.esc(stateText)}</span>
+                </button>`;
+            }).join('');
+            const okEl = document.getElementById('kb-count-ok');
+            const busyEl = document.getElementById('kb-count-busy');
+            if (okEl) okEl.textContent = cards.length ? String(ok) : '-';
+            if (busyEl) busyEl.textContent = cards.length ? String(busy) : '-';
+            if (text) {
+                text.textContent = gate === 'loading'
+                    ? (cards.length ? '최신 정보를 확인하는 중...' : '카드 정보를 불러오는 중...')
+                    : (gate === 'failed'
+                        ? '연결이 원활하지 않아요 · 화면을 누르면 다시 시도해요'
+                        : '빌릴 카드나 반납할 카드를 눌러 주세요');
+            }
+        },
+        bind() {
+            if (this._bound) return;
+            const board = document.getElementById('kiosk-board');
+            if (!board) return;
+            this._bound = true;
+            board.addEventListener('click', (e) => {
+                this.bumpIdle();
+                if (e.target.closest('#kb-head')) return; // 머리(마크)는 관리자 5번 누르기용
+                if (e.target.closest('#kb-home')) { this.close(); return; }
+                if (state.lockGate === 'failed') { LockGate.refresh('kiosk-board-retry'); return; }
+                const btn = e.target.closest('.kb-card[data-card-id]');
+                if (btn) this.pick(btn.dataset.cardId);
+            });
+            const cancel = document.getElementById('kiosk-pick-cancel');
+            // 번호 화면의 '다른 카드': 카드 목록으로 바로 (잠금화면을 거치며 최신 정보를 다시 받는다)
+            if (cancel) cancel.addEventListener('click', () => { UIManager.showLockScreen(); this.open(); });
+        },
+        pick(cardId) {
+            if (state.lockGate !== 'ready') return;
+            if (state.isAppActive && state.currentScreen !== 'lock') return;
+            const card = (state.allCardData || []).find(c => c.id === cardId);
+            if (!card) return;
+            const kind = this.kindOf(card);
+            if (kind === 'busy') {
+                Swal.fire({ toast: true, position: 'top', icon: 'info', title: '반납 처리 중인 카드예요', text: '잠시 뒤 다시 눌러 주세요.', showConfirmButton: false, timer: 2200 });
+                return;
+            }
+            Utils.haptic(18);
+            state.kioskPick = { mode: kind === 'available' ? 'rent' : 'return', cardId: card.id, name: card.displayName || card.id };
+            this.syncPickUi();
+            handleLockScreenClick();
+        },
+        // 내선번호 화면 위 '고른 카드' 띠
+        syncPickUi() {
+            const pick = state.kioskPick;
+            document.body.classList.toggle('ws-kiosk-pick', !!pick);
+            document.body.classList.toggle('ws-kiosk-pick-return', !!pick && pick.mode === 'return');
+            const nameEl = document.getElementById('kiosk-pick-name');
+            const modeEl = document.getElementById('kiosk-pick-mode');
+            if (nameEl) nameEl.textContent = pick ? pick.name : '';
+            if (modeEl) modeEl.textContent = !pick ? ''
+                : (pick.mode === 'return' ? '반납 · 빌린 분의 내선번호를 눌러 주세요' : '대여 · 내선번호를 눌러 주세요');
+            const banner = document.getElementById('kiosk-pick-banner');
+            if (banner && pick) banner.classList.toggle('is-overseas', /해외/.test(String(pick.cardId) + String(pick.name)));
+        },
+        /* 번호를 확인한 직후(신원 확인 연출 전): 고른 카드와 이 사람이 맞는지 본다.
+           맞지 않으면 안내하고 false (호출한 쪽이 입력을 비운다). */
+        async checkBeforeScan() {
+            const pick = state.kioskPick;
+            if (!pick) return true;
+            const card = (state.allCardData || []).find(c => c.id === pick.cardId);
+            const names = state.enteredUsers.map(u => String(u.name || '').trim()).filter(Boolean);
+            const mainUser = names[0] || '';
+            const kind = card ? this.kindOf(card) : 'busy';
+            const backToBoard = async (title, html) => {
+                await Swal.fire({ icon: 'info', title, html, confirmButtonText: '카드 목록으로', heightAuto: false });
+                state.forceSyncOnNextUnlock = true;
+                UIManager.showLockScreen();
+                return false;
+            };
+            if (pick.mode === 'return') {
+                if (kind !== 'inuse') return backToBoard('이미 반납된 카드예요', '카드 목록을 새로 불러올게요.');
+                const holder = String(card.userInfo && card.userInfo.userName || '');
+                if (!mainUser || !holder.includes(mainUser)) {
+                    await Swal.fire({
+                        icon: 'warning',
+                        title: '빌린 분의 번호가 아니에요',
+                        html: `<b>${Utils.esc(pick.name)}</b>을(를) 빌린 선생님 본인의 내선번호를 눌러 주세요.`,
+                        confirmButtonText: '다시 입력',
+                        heightAuto: false
+                    });
+                    return false;
+                }
+                return true;
+            }
+            // 대여
+            if (kind !== 'available') return backToBoard('방금 다른 분이 빌렸어요', '다른 카드를 골라 주세요.');
+            const own = (state.allCardData || []).find(c => this.kindOf(c) === 'inuse' &&
+                String(c.userInfo && c.userInfo.userName || '').includes(mainUser));
+            if (mainUser && own) {
+                return backToBoard('이미 쓰고 있는 카드가 있어요', `<b>${Utils.esc(own.displayName || own.id)}</b>을(를) 먼저 반납해 주세요.`);
+            }
+            if (!CardLogic.isCardVisibleToCurrentUsers(card)) {
+                return backToBoard('이 카드는 쓸 수 없어요', '다른 카드를 골라 주세요.');
+            }
+            return true;
+        },
+        // 카드 목록이 떠 있는 동안 1분마다 조용히 새로 받아 다시 그린다 (휴대폰·PC 에서 빌리고 반납한 것 반영)
+        startPoll() {
+            if (!OfficeKiosk.isOn() || this._poll) return;
+            this._poll = setInterval(() => {
+                if (!OfficeKiosk.isOn() || !this.isOpen()) { clearInterval(this._poll); this._poll = null; return; }
+                if (state.currentScreen !== 'lock' || state.isAppActive || document.visibilityState === 'hidden') return;
+                if (state.lockGate !== 'ready') return;
+                Promise.resolve(InitialDataPreload.refresh('kiosk-board-poll')).then(d => {
+                    if (d && state.currentScreen === 'lock' && !state.isAppActive) this.render();
+                }).catch(() => {});
+            }, this.POLL_MS);
+        }
+    };
+
     async function handleLockScreenClick() {
         if (state.isAppActive && state.currentScreen !== 'lock') return;
         // 데이터를 받는 중에는 카드를 눌러도 반응하지 않는다. 받지 못했으면 다시 받는다.
         if (state.lockGate === 'loading') return;
         if (state.lockGate === 'failed') {
             LockGate.refresh('lock-retry');
+            return;
+        }
+        // 행정실 태블릿: 잠금화면 카드를 누르면 내선번호 대신 카드 목록 (목록에서 카드를 고르면 그때 내선번호)
+        if (OfficeKiosk.isOn() && !state.kioskPick) {
+            KioskBoard.open();
             return;
         }
         /* 선로딩은 isAppActive 를 켜기 '전에' 시작해야 한다.
@@ -20778,8 +21105,11 @@ ${receiptUseTypeHtml}
         });
         const adminMenuBtn = document.getElementById('btn-admin-menu');
         if (adminMenuBtn) adminMenuBtn.addEventListener('click', () => { try { CardLogic.openAdminMenu(); } catch (e) { console.warn(e); } });
-        if (elements.mainTitle) {
-            elements.mainTitle.addEventListener('click', async () => {
+        /* 제목(학교 마크 + 우성고 카드 시스템)을 1.5초 안에 5번 누르면 관리자 PIN.
+           [2026-12] 제목 줄이 화면 위 공통 머리줄(#ws-app-header)과 행정실 카드 목록 머리(#kb-head)로 옮겨가서 거기에도 단다. */
+        const adminTapTargets = [elements.mainTitle, document.getElementById('ws-app-header'), document.getElementById('kb-head')].filter(Boolean);
+        if (adminTapTargets.length) {
+            const onAdminTitleTap = async () => {
                 adminTapCount++;
                 if (!adminTapTimer) adminTapTimer = setTimeout(resetAdminTap, 1500);
                 if (adminTapCount >= 5) {
@@ -20853,7 +21183,8 @@ ${receiptUseTypeHtml}
                         }
                     }
                 }
-            });
+            };
+            adminTapTargets.forEach(el => el.addEventListener('click', onAdminTitleTap));
         }
     }
 
@@ -20880,8 +21211,10 @@ ${receiptUseTypeHtml}
 
     function bindKioskVisibilityReturn() {
         const refreshLockPreloadOnTabletWake = (reason) => {
-            if (!isKioskTabletDevice()) return;
+            if (!isKioskTabletDevice() && !OfficeKiosk.isOn()) return;
             if (state.currentScreen === 'lock') {
+                // 행정실 태블릿: 화면이 다시 켜지면 카드 목록을 닫고 잠금화면 카드부터 (그 사이 최신 정보를 받는다)
+                try { KioskBoard.close(); } catch(e) {}
                 try { LockGate.refresh(reason); } catch(e) { console.warn(e); }
                 return;
             }
@@ -21138,7 +21471,9 @@ ${receiptUseTypeHtml}
         init: () => {
             restoreAdminModeFromStorage();
             PhoneMode.syncClasses();
+            OfficeKiosk.syncClasses();
             setupEventListeners();
+            KioskBoard.render();
             KeypadLogic.initializeKeypad();
             setTimeout(() => { try { LockGate.wait(InitialDataPreload.start('dom-ready-lock')); } catch(e) {} }, 120);
         }
@@ -24285,6 +24620,290 @@ html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"],
 html body.ws-app:is([data-current-screen="login"], [data-current-screen="main"], [data-current-screen="returnDetails"])[data-current-screen][data-current-screen] .content-wrapper.content-wrapper > .container {
   transform-origin: top center !important;
 }
+
+/* 공통 머리줄은 지나가는 터치를 막지 않되, 마크·제목은 누를 수 있게 (관리자 5번 누르기) */
+#ws-app-header > * {
+  pointer-events: auto;
+}
+
+/* =========================================================
+   행정실 태블릿 (관리자 메뉴에서 지정한 기기, body.ws-office-kiosk)
+   첫 화면 = 카드 목록 (#kiosk-board, 잠금화면 자리). lock.js KioskBoard
+   ========================================================= */
+#kiosk-board { display: none; }
+html body.ws-app.ws-office-kiosk.ws-kiosk-board-open #lock-screen .lock-content { display: none !important; }
+html body.ws-app.ws-office-kiosk.ws-kiosk-board-open #lock-screen #kiosk-board {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 20px 24px;
+  overflow-y: auto;
+  touch-action: manipulation;
+}
+/* 머리: 내선번호·대여·반납 화면의 공통 머리줄(#ws-app-header)과 같은 자리·크기 */
+#kiosk-board .kb-head {
+  flex: 0 0 auto;
+  height: 124px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+#kiosk-board .kb-head-mark { width: 58px; height: 58px; }
+#kiosk-board .kb-head-title {
+  font-size: 26px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+#kiosk-board .kb-counts {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 18px;
+}
+#kiosk-board .kb-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line-soft);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-ink-soft);
+  font-size: 15px;
+  font-weight: 700;
+}
+#kiosk-board .kb-count i { width: 8px; height: 8px; border-radius: 50%; background: #10b981; }
+#kiosk-board .kb-count.is-busy i { background: #f59e0b; }
+#kiosk-board .kb-count b { color: var(--ui-ink); font-size: 19px; font-weight: 900; }
+#kiosk-board .kb-grid {
+  width: min(100%, 720px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  transition: opacity .25s ease;
+}
+/* 최신 정보를 받는 동안에는 눌러도 반응하지 않는다 (LockGate) */
+#lock-screen[data-gate="loading"] #kiosk-board .kb-grid { opacity: .55; pointer-events: none; }
+/* 해외결제카드가 마지막 줄에 혼자 남으면 가운데 */
+#kiosk-board .kb-card.is-overseas:last-child:nth-child(3n+1) { grid-column: 2; }
+#kiosk-board .kb-card {
+  position: relative;
+  aspect-ratio: 1.58;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 18px;
+  background: var(--ui-accent);
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, 0) 60%);
+  box-shadow: 0 10px 22px -12px rgba(15, 35, 71, .55);
+  color: #fff;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .25s var(--ui-spring);
+}
+#kiosk-board .kb-card:active { transform: scale(.96); transition: transform .08s ease-out; }
+#kiosk-board .kb-card.is-overseas {
+  background: #A51D38;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0) 60%);
+  box-shadow: 0 10px 22px -12px rgba(165, 29, 56, .6);
+}
+/* 사용 중: 옅은 회청색 (눌러서 반납). 해외결제카드는 빨간 테두리로 구분 */
+#kiosk-board .kb-card.is-inuse,
+#kiosk-board .kb-card.is-busy {
+  background: var(--ui-key);
+  background-image: none;
+  border: 1px solid var(--ui-line);
+  box-shadow: none;
+  color: var(--ui-ink-soft);
+}
+#kiosk-board .kb-card.is-inuse.is-overseas,
+#kiosk-board .kb-card.is-busy.is-overseas { border: 2px solid rgba(165, 29, 56, .45); }
+#kiosk-board .kb-card.is-busy { opacity: .6; }
+#kiosk-board .kb-card-top {
+  align-self: start;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#kiosk-board .kb-chip {
+  width: 26px;
+  height: 19px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #E9CF85, #C9A24A);
+  box-shadow: inset 0 0 0 1px rgba(120, 85, 20, .25);
+}
+#kiosk-board .kb-card.is-inuse .kb-chip,
+#kiosk-board .kb-card.is-busy .kb-chip { background: #C9D2DE; box-shadow: none; }
+#kiosk-board .kb-card-top i { font-size: 15px; color: rgba(255, 255, 255, .7); }
+#kiosk-board .kb-card.is-inuse .kb-card-top i,
+#kiosk-board .kb-card.is-busy .kb-card-top i { color: #A51D38; }
+#kiosk-board .kb-name {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+#kiosk-board .kb-card.is-inuse .kb-name,
+#kiosk-board .kb-card.is-busy .kb-name { color: var(--ui-ink); }
+#kiosk-board .kb-state {
+  align-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, .82);
+  white-space: nowrap;
+}
+#kiosk-board .kb-state i { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
+#kiosk-board .kb-card.is-inuse .kb-state,
+#kiosk-board .kb-card.is-busy .kb-state { color: var(--ui-ink-soft); }
+#kiosk-board .kb-card.is-inuse .kb-state i,
+#kiosk-board .kb-card.is-busy .kb-state i { background: #f59e0b; }
+#kiosk-board .kb-text {
+  margin: 20px 0 0;
+  color: var(--ui-ink-soft);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+}
+#kiosk-board .kb-home {
+  margin-top: 14px;
+  padding: 10px 18px;
+  border: none;
+  background: none;
+  color: var(--ui-ink-soft);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-height: 759px), (max-width: 599px) {
+  #kiosk-board .kb-head { height: 58px; flex-direction: row; justify-content: center; align-items: center; gap: 9px; padding: 10px 0 0; }
+  #kiosk-board .kb-head-mark { width: 34px; height: 34px; }
+  #kiosk-board .kb-head-title { font-size: 19px; }
+  #kiosk-board .kb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #kiosk-board .kb-card.is-overseas:last-child:nth-child(3n+1) { grid-column: auto; }
+  #kiosk-board .kb-name { font-size: 18px; }
+}
+
+/* 관리자 모드면 카드 목록에서도 오른쪽 위 '관리자' 버튼 (잠금화면 위로) */
+html body.ws-app.ws-admin.ws-office-kiosk.ws-kiosk-board-open[data-current-screen="lock"] .ws-admin-menu-btn {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  z-index: 350;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* 내선번호 화면 위 '고른 카드' 띠 (카드 목록에서 카드를 누르고 들어온 경우만) */
+#kiosk-pick-banner { display: none; }
+html body.ws-app.ws-kiosk-pick[data-current-screen="login"] #kiosk-pick-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--ui-accent-soft, #eef3fb);
+  border: 1px solid var(--ui-line-soft);
+}
+#kiosk-pick-banner .kpb-card {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 34px;
+  border-radius: 7px;
+  background: var(--ui-accent);
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 7px;
+}
+html body.ws-kiosk-pick-return #kiosk-pick-banner .kpb-card { background: #94a3b8; }
+#kiosk-pick-banner.is-overseas .kpb-card { background: #A51D38 !important; }
+#kiosk-pick-banner .kpb-chip {
+  width: 12px;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #E9CF85, #C9A24A);
+}
+#kiosk-pick-banner .kpb-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+#kiosk-pick-banner .kpb-copy b { color: var(--ui-ink); font-size: 17px; font-weight: 900; }
+#kiosk-pick-banner .kpb-copy span { color: var(--ui-ink-soft); font-size: 13.5px; font-weight: 700; }
+#kiosk-pick-banner .kpb-cancel {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1.5px solid var(--ui-accent);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* 관리자 메뉴: 이 기기 지정 */
+.ws-admin-swal .ws-admin-device {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ui-panel-2);
+  border: 1px dashed var(--ui-line);
+  text-align: left;
+}
+.ws-admin-swal .ws-admin-kiosk-btn {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: var(--ui-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ws-admin-swal .ws-admin-kiosk-btn.is-on {
+  background: var(--ui-panel);
+  color: var(--ui-ink-soft);
+  border: 1.5px solid var(--ui-line);
+}
+.ws-admin-swal .ws-admin-device .ws-admin-row-main span { white-space: normal; }
 </style>
 
 <script id="ws-auto-fit-controller">
