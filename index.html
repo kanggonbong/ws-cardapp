@@ -25214,6 +25214,9 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #receipt-c
   font-size: 13.5px;
   font-weight: 700;
 }
+
+/* [2026-12] 행정실 태블릿: 내선번호 화면을 키우면 투명한 바깥 틀이 화면보다 넓어져 옆으로 밀리는 것 방지 */
+html body.ws-app.ws-office-kiosk .content-wrapper { overflow-x: hidden !important; }
 </style>
 
 <script id="ws-auto-fit-controller">
@@ -25254,14 +25257,27 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #receipt-c
   // 창이 아주 낮으면 이 높이가 들어가도록 배율을 낮춘다.
   var MIN_FILL_CONTENT_H = 480;
 
-  /* [2026-12] 행정실 태블릿으로 지정된 기기: PC 화면 모양 그대로, 폭의 82% 를 넘지 않게 */
+  /* [2026-12] 행정실 태블릿으로 지정된 기기: PC 화면 모양 그대로 키운다.
+     - 보통은 전체 틀이 화면 폭의 82% 를 넘지 않게
+     - 내선번호 화면은 틀 안의 흰 카드가 틀의 절반쯤이라, 흰 카드가 화면 폭의 65% 가 되게
+       (틀 기준으로 맞췄더니 갤럭시탭 S6 라이트에서 카드가 폭의 40% 로 너무 작았다)
+     높이는 아래에서 availH / naturalH 로 따로 묶이므로 화면 밖으로 넘치지 않는다. */
   var KIOSK_WIDTH_RATIO = 0.82;
-  var KIOSK_MAX_SCALE = 1.15;
+  var KIOSK_CARD_RATIO = 0.65;
+  var KIOSK_MAX_SCALE = 1.8;
+  var KIOSK_CARD_SELECTOR = { login: '#screen-login .login-frame' };
   function isKiosk() {
     try { return document.body.classList.contains('ws-office-kiosk'); } catch (e) { return false; }
   }
-  function kioskCap(availW, naturalW) {
-    return Math.min(KIOSK_MAX_SCALE, KIOSK_WIDTH_RATIO * availW / naturalW);
+  function kioskCap(availW, naturalW, screenName) {
+    var cap = KIOSK_WIDTH_RATIO * availW / naturalW;
+    var sel = KIOSK_CARD_SELECTOR[screenName];
+    if (sel) {
+      var card = document.querySelector(sel);
+      var cardW = card ? card.offsetWidth : 0;
+      if (cardW > 0) cap = KIOSK_CARD_RATIO * availW / cardW;
+    }
+    return Math.min(KIOSK_MAX_SCALE, cap);
   }
 
   function isDisabled() {
@@ -25384,7 +25400,7 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #receipt-c
       var fillRatio = MAX_WIDTH_RATIO_POINTER[screenName];
       var fillCap = MAX_SCALE_POINTER;
       if (fillRatio) fillCap = Math.min(fillCap, Math.max(1, fillRatio * availW / fillW));
-      if (isKiosk()) fillCap = kioskCap(availW, fillW);
+      if (isKiosk()) fillCap = kioskCap(availW, fillW, screenName);
       scale = Math.max(MIN_SCALE_POINTER, Math.min(fillCap, availH / MIN_FILL_CONTENT_H));
       var fillH = Math.floor(availH / scale) + 'px';
       if (document.body.style.getPropertyValue('--ws-fit-fill-h') !== fillH) {
@@ -25403,9 +25419,10 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #receipt-c
       if (!isTouch) {
         var widthRatio = MAX_WIDTH_RATIO_POINTER[document.body.getAttribute('data-current-screen')];
         if (widthRatio) maxScale = Math.min(maxScale, Math.max(1, widthRatio * availW / naturalW));
-        if (isKiosk()) { maxScale = kioskCap(availW, naturalW); minScale = Math.min(MIN_SCALE_TOUCH, maxScale); }
+        if (isKiosk()) { maxScale = kioskCap(availW, naturalW, screenName); minScale = Math.min(MIN_SCALE_TOUCH, maxScale); }
       }
-      scale = Math.min(availH / naturalH, availW / naturalW);
+      // 행정실 태블릿은 폭 상한을 kioskCap 이 이미 정했다 (투명한 바깥 틀은 화면보다 넓어져도 된다)
+      scale = isKiosk() ? (availH / naturalH) : Math.min(availH / naturalH, availW / naturalW);
       if (!isFinite(scale) || scale <= 0) scale = 1;
       scale = Math.max(minScale, Math.min(maxScale, scale));
     }
