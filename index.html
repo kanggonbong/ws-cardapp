@@ -18103,6 +18103,41 @@ const CardApp = (function() {
                 .filter(c => ['사용중', '대여중', '신청중'].includes(norm(c.status)))
                 .sort((a, b) => String(a.id).localeCompare(String(b.id), 'ko', { numeric: true }));
         },
+        /* 제목 5번 + PIN 으로 메뉴를 열 때 넣은 PIN 을 잠깐(5분) 기억해 둔다.
+           메뉴 안 '관리자 모드 끄기'가 서버에 PIN 을 다시 보내야 해서. 화면에 남기거나 저장하지 않는다. */
+        rememberAdminPin(pin) {
+            CardLogic._adminPin = { pin: String(pin || ''), at: Date.now() };
+        },
+        takeAdminPin() {
+            const v = CardLogic._adminPin;
+            if (!v || Date.now() - v.at > 5 * 60 * 1000) { CardLogic._adminPin = null; return ''; }
+            return v.pin;
+        },
+        async turnOffAdminMode() {
+            const r = await Swal.fire({
+                title: '관리자 모드를 끌까요?',
+                html: '이 기기에서 관리자 모드가 꺼져요.<br>다시 켜려면 제목을 5번 누르고 PIN을 넣어요.',
+                showCancelButton: true,
+                confirmButtonText: '끄기',
+                cancelButtonText: '취소',
+                reverseButtons: true,
+                heightAuto: false
+            });
+            if (!r.isConfirmed) { CardLogic.openAdminMenu(); return; }
+            const pin = CardLogic.takeAdminPin();
+            try {
+                const result = pin ? await Api.call('deactivateAdminMode', pin, state.adminTokenCache || '') : null;
+                if (!result || !result.ok) {
+                    Swal.fire('끄지 못했어요', '제목을 5번 눌러 PIN을 다시 넣은 뒤 해 주세요.', 'error');
+                    return;
+                }
+            } catch (e) {
+                UIManager.handleServerError(e);
+                return;
+            }
+            CardLogic._adminPin = null;
+            setAdminMode(false);
+        },
         /* 관리자 메뉴: 이 기기를 행정실 태블릿으로 지정 / 해제 */
         async toggleOfficeKiosk() {
             const on = !OfficeKiosk.isOn();
@@ -18147,18 +18182,28 @@ const CardApp = (function() {
                     </div>
                     <button type="button" class="ws-admin-kiosk-btn${kioskOn ? ' is-on' : ''}">${kioskOn ? '지정 해제' : '행정실 태블릿으로 지정'}</button>
                 </div>`;
+            const adminRow = `<div class="ws-admin-device">
+                    <div class="ws-admin-row-main">
+                        <b>관리자 모드</b>
+                        <span>켜져 있음 · 행정실 반납 제출 권한</span>
+                    </div>
+                    <button type="button" class="ws-admin-kiosk-btn is-on ws-admin-off-btn">끄기</button>
+                </div>`;
             await Swal.fire({
                 title: '관리자 메뉴',
                 html: `<p class="ws-admin-lead">신청만 하고 카드를 받아 가지 않았을 때 대여를 취소해요.<br>영수증이 들어 있는 카드는 취소되지 않아요.</p>
                        <div class="ws-admin-list">${rows || '<p class="ws-admin-empty">지금 대여 중인 카드가 없어요.</p>'}</div>
-                       ${deviceRow}`,
+                       ${deviceRow}
+                       ${adminRow}`,
                 customClass: { popup: 'ws-admin-swal' },
                 showConfirmButton: false,
                 showCloseButton: true,
                 heightAuto: false,
                 didOpen: (popup) => {
                     const kioskBtn = popup.querySelector('.ws-admin-kiosk-btn');
-                    if (kioskBtn) kioskBtn.addEventListener('click', () => CardLogic.toggleOfficeKiosk());
+                    if (kioskBtn && !kioskBtn.classList.contains('ws-admin-off-btn')) kioskBtn.addEventListener('click', () => CardLogic.toggleOfficeKiosk());
+                    const offBtn = popup.querySelector('.ws-admin-off-btn');
+                    if (offBtn) offBtn.addEventListener('click', () => CardLogic.turnOffAdminMode());
                     popup.querySelectorAll('.ws-admin-cancel-btn').forEach(btn => {
                         btn.addEventListener('click', () => {
                             const card = cards.find(c => String(c.id) === btn.dataset.cardId);
@@ -20883,7 +20928,7 @@ ${receiptUseTypeHtml}
                 const raw = card.userInfo && card.userInfo.receiveDate ? String(card.userInfo.receiveDate) : '';
                 const date = raw ? raw.slice(5, 10).replace('-', '/') : '';
                 const stateText = kind === 'available' ? '대여 가능'
-                    : (kind === 'inuse' ? ['사용 중', date].filter(Boolean).join(' · ') : '반납 처리 중');
+                    : (kind === 'inuse' ? ['누르면 반납', date].filter(Boolean).join(' · ') : '반납 처리 중');
                 return `<button type="button" class="kb-card is-${kind}${overseas ? ' is-overseas' : ''}" data-card-id="${Utils.esc(card.id)}">
                     <span class="kb-card-top"><span class="kb-chip"></span>${overseas ? '<i class="fa-solid fa-globe" aria-hidden="true"></i>' : ''}</span>
                     <span class="kb-name">${Utils.esc(card.displayName || card.id)}</span>
@@ -21114,73 +21159,52 @@ ${receiptUseTypeHtml}
                 if (!adminTapTimer) adminTapTimer = setTimeout(resetAdminTap, 1500);
                 if (adminTapCount >= 5) {
                     resetAdminTap();
-                    if (state.isAdminMode) {
-                        const r = await Swal.fire({
-                            title: '관리자 모드 해제',
-                            text: '처음 설정한 관리자 PIN을 입력해 주세요.',
-                            input: 'password',
-                            inputAttributes: { autocapitalize: 'off', inputmode: 'numeric' },
-                            showCancelButton: true,
-                            confirmButtonText: '해제',
-                            cancelButtonText: '유지',
-                            preConfirm: value => {
-                                const pin = String(value || '').trim();
-                                if (!pin) {
-                                    Swal.showValidationMessage('PIN을 입력해 주세요.');
-                                    return false;
-                                }
-                                return pin;
-                            }
-                        });
-                        if (r.isConfirmed) {
-                            try {
-                                const result = await Api.call(
-                                    'deactivateAdminMode',
-                                    String(r.value || '').trim(),
-                                    state.adminTokenCache || ''
-                                );
-                                if (result && result.ok) {
-                                    setAdminMode(false);
-                                } else if (result && result.configurationError) {
-                                    Swal.fire('설정 필요', 'Apps Script의 스크립트 속성에 ADMIN_PIN을 설정해 주세요.', 'error');
-                                } else if (result && result.locked) {
-                                    Swal.fire('잠시 후 다시 시도', `PIN 입력이 잠겼습니다. 약 ${result.remainingSeconds || 300}초 후 다시 시도해 주세요.`, 'warning');
-                                } else {
-                                    const msg = result && result.remainingAttempts != null
-                                        ? `PIN이 올바르지 않습니다. 남은 시도: ${result.remainingAttempts}회`
-                                        : 'PIN이 올바르지 않습니다.';
-                                    Swal.fire('해제 실패', msg, 'error');
-                                }
-                            } catch(e) {
-                                UIManager.handleServerError(e);
-                            }
-                        }
-                        return;
-                    }
+                    /* [2026-12] '관리자' 버튼은 화면에 두지 않는다 (행정실 태블릿에서 아무나 누를 수 있어서).
+                       관리자 메뉴(대여 취소 · 행정실 태블릿 지정 · 관리자 모드 끄기)는 제목 5번 + PIN 으로만 연다.
+                       관리자 모드가 꺼져 있으면 PIN 이 맞을 때 켜고 메뉴를 연다. */
+                    const wasOn = !!state.isAdminMode;
                     const res = await Swal.fire({
-                        title: '행정실 PIN 입력',
+                        title: wasOn ? '관리자 메뉴' : '행정실 PIN 입력',
+                        text: '관리자 PIN을 입력해 주세요.',
                         input: 'password',
                         inputAttributes: { autocapitalize: 'off', inputmode: 'numeric' },
                         confirmButtonText: '확인',
                         showCancelButton: true,
                         cancelButtonText: '취소',
-                    });
-                    if (res.isConfirmed) {
-                        const pin = String(res.value || '').trim();
-                        /* @SERVER_API_GROUP_ADMIN: 관리자 PIN 검증 */
-                        const result = await Api.call('validateAdminPin', pin);
-                        if (result && result.ok && result.adminToken) {
-                            setAdminMode(true, result.adminToken);
-                        } else if (result && result.configurationError) {
-                            Swal.fire('설정 필요', 'Apps Script의 스크립트 속성에 ADMIN_PIN을 설정해 주세요.', 'error');
-                        } else if (result && result.locked) {
-                            Swal.fire('잠시 후 다시 시도', `PIN 입력이 잠겼습니다. 약 ${result.remainingSeconds || 300}초 후 다시 시도해 주세요.`, 'warning');
-                        } else {
-                            const msg = result && result.remainingAttempts != null
-                                ? `PIN이 올바르지 않습니다. 남은 시도: ${result.remainingAttempts}회`
-                                : 'PIN이 올바르지 않습니다.';
-                            Swal.fire('실패', msg, 'error');
+                        heightAuto: false,
+                        preConfirm: value => {
+                            const pin = String(value || '').trim();
+                            if (!pin) {
+                                Swal.showValidationMessage('PIN을 입력해 주세요.');
+                                return false;
+                            }
+                            return pin;
                         }
+                    });
+                    if (!res.isConfirmed) return;
+                    const pin = String(res.value || '').trim();
+                    let result = null;
+                    try {
+                        /* @SERVER_API_GROUP_ADMIN: 관리자 PIN 검증 */
+                        result = await Api.call('validateAdminPin', pin);
+                    } catch (e) {
+                        UIManager.handleServerError(e);
+                        return;
+                    }
+                    if (result && result.ok && result.adminToken) {
+                        // 새 토큰으로 갱신 (켜져 있었으면 조용히, 꺼져 있었으면 켜짐 안내 없이 바로 메뉴)
+                        setAdminMode(true, result.adminToken, { silent: true });
+                        CardLogic.rememberAdminPin(pin);
+                        CardLogic.openAdminMenu();
+                    } else if (result && result.configurationError) {
+                        Swal.fire('설정 필요', 'Apps Script의 스크립트 속성에 ADMIN_PIN을 설정해 주세요.', 'error');
+                    } else if (result && result.locked) {
+                        Swal.fire('잠시 후 다시 시도', `PIN 입력이 잠겼습니다. 약 ${result.remainingSeconds || 300}초 후 다시 시도해 주세요.`, 'warning');
+                    } else {
+                        const msg = result && result.remainingAttempts != null
+                            ? `PIN이 올바르지 않습니다. 남은 시도: ${result.remainingAttempts}회`
+                            : 'PIN이 올바르지 않습니다.';
+                        Swal.fire('실패', msg, 'error');
                     }
                 }
             };
@@ -24904,6 +24928,64 @@ html body.ws-kiosk-pick-return #kiosk-pick-banner .kpb-card { background: #94a3b
   border: 1.5px solid var(--ui-line);
 }
 .ws-admin-swal .ws-admin-device .ws-admin-row-main span { white-space: normal; }
+
+/* [2026-12] '관리자' 버튼은 어느 화면에서도 보이지 않게 (행정실 태블릿에서 아무나 누를 수 있어서).
+   관리자 메뉴는 제목(학교 마크 + 우성고 카드 시스템)을 5번 누르고 PIN 을 넣어 연다 (common.js) */
+html body.ws-app .ws-admin-menu-btn,
+html body.ws-app.ws-admin .ws-admin-menu-btn {
+  display: none !important;
+}
+
+/* [2026-12] 내선번호 화면 가운데 캡슐: 링 + '인증 완료 / 이름 부서'를 한 덩어리로 가운데에.
+   (두 번째 칸이 남는 폭을 다 차지해서 넓은 태블릿에서는 왼쪽에 몰려 보였다) */
+html body.ws-app[data-current-screen="login"] #screen-login #dash-center-screen {
+  grid-template-columns: auto minmax(0, max-content) !important;
+  justify-content: center !important;
+}
+
+/* [2026-12] 행정실 카드 목록: 사용 중인 카드를 한눈에 구별되게.
+   빗금 무늬 회색 바탕 + 점선 테두리 + 오른쪽 위 주황 '사용 중' 표시, 글자는 흐리게.
+   (대여 가능 카드는 진한 파랑 · 해외결제카드는 빨강 그대로) */
+#kiosk-board .kb-card.is-inuse,
+#kiosk-board .kb-card.is-busy {
+  background: repeating-linear-gradient(135deg, #eef1f5 0 10px, #e3e8ef 10px 20px) !important;
+  border: 2px dashed #b8c2d1 !important;
+  box-shadow: none !important;
+}
+#kiosk-board .kb-card.is-inuse.is-overseas,
+#kiosk-board .kb-card.is-busy.is-overseas {
+  border-color: rgba(165, 29, 56, .55) !important;
+}
+#kiosk-board .kb-card.is-inuse .kb-name,
+#kiosk-board .kb-card.is-busy .kb-name {
+  color: #7b8798 !important;
+}
+#kiosk-board .kb-card.is-inuse .kb-state,
+#kiosk-board .kb-card.is-busy .kb-state {
+  color: #7b8798 !important;
+}
+#kiosk-board .kb-card.is-inuse::after,
+#kiosk-board .kb-card.is-busy::after {
+  content: '사용 중';
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 10px -4px rgba(245, 158, 11, .7);
+}
+#kiosk-board .kb-card.is-busy::after { content: '처리 중'; background: #94a3b8; box-shadow: none; }
+/* 오른쪽 위 자리를 '사용 중' 표시가 쓰므로, 사용 중인 해외결제카드의 지구 아이콘은 왼쪽 칩 옆으로 */
+#kiosk-board .kb-card.is-inuse .kb-card-top,
+#kiosk-board .kb-card.is-busy .kb-card-top {
+  justify-content: flex-start;
+  gap: 8px;
+}
 </style>
 
 <script id="ws-auto-fit-controller">
