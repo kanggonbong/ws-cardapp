@@ -25217,6 +25217,35 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #receipt-c
 
 /* [2026-12] 행정실 태블릿: 내선번호 화면을 키우면 투명한 바깥 틀이 화면보다 넓어져 옆으로 밀리는 것 방지 */
 html body.ws-app.ws-office-kiosk .content-wrapper { overflow-x: hidden !important; }
+
+/* [2026-12] 행정실 태블릿 반납 화면: 틀을 좁혀 두고 배율로 키운다 (영수증 글씨·버튼 약 1.3배)
+   배율은 ws-auto-fit-controller.js 의 KIOSK_SCREEN_RATIO 가 화면 폭의 95% 로 정한다. */
+html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] .content-wrapper > .container {
+  width: 590px !important;
+  max-width: 590px !important;
+}
+/* 영수증 보기 창 · 반납 전 확인창도 태블릿에서 크게 */
+html body.ws-app.ws-office-kiosk .swal2-popup.ws-krv-swal { width: min(92vw, 640px) !important; max-width: min(92vw, 640px) !important; font-size: 1.15rem !important; }
+html body.ws-app.ws-office-kiosk .ws-krv-swal .ws-krv-row { font-size: 19px; padding: 11px 4px; }
+html body.ws-app.ws-office-kiosk .ws-krv-swal .ws-krv-note { font-size: 15px; }
+html body.ws-app.ws-office-kiosk .ws-krv-swal .ws-krv-img,
+html body.ws-app.ws-office-kiosk .ws-krv-swal .ws-krv-img img { max-height: 52vh; }
+html body.ws-app.ws-office-kiosk .swal2-popup:has(.ws-kconfirm) { width: min(92vw, 560px) !important; max-width: min(92vw, 560px) !important; }
+html body.ws-app.ws-office-kiosk .ws-kconfirm b { font-size: 26px; }
+html body.ws-app.ws-office-kiosk .ws-kconfirm span { font-size: 18px; }
+html body.ws-app.ws-office-kiosk .ws-kconfirm em { font-size: 20px; }
+html body.ws-app.ws-office-kiosk .ws-kconfirm-warn { font-size: 16px; }
+html body.ws-app.ws-office-kiosk .swal2-popup:has(.ws-kconfirm) .swal2-title,
+html body.ws-app.ws-office-kiosk .swal2-popup.ws-krv-swal .swal2-title { font-size: 28px !important; }
+html body.ws-app.ws-office-kiosk .swal2-popup:has(.ws-kconfirm) .swal2-actions button,
+html body.ws-app.ws-office-kiosk .swal2-popup.ws-krv-swal .swal2-actions button { font-size: 19px !important; padding: 14px 30px !important; }
+/* 반납 화면 안쪽(요약 · 영수증 목록 · 제출 버튼)도 흰 틀 폭을 꽉 채운다 (PC 는 520px 로 묶여 있음) */
+html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #return-form-container > * {
+  width: 100% !important;
+  max-width: none !important;
+  margin-inline: 0 !important;
+  box-sizing: border-box !important;
+}
 </style>
 
 <script id="ws-auto-fit-controller">
@@ -25259,18 +25288,21 @@ html body.ws-app.ws-office-kiosk .content-wrapper { overflow-x: hidden !importan
 
   /* [2026-12] 행정실 태블릿으로 지정된 기기: PC 화면 모양 그대로 키운다.
      - 보통은 전체 틀이 화면 폭의 82% 를 넘지 않게
-     - 내선번호 화면은 틀 안의 흰 카드가 틀의 절반쯤이라, 흰 카드가 화면 폭의 65% 가 되게
-       (틀 기준으로 맞췄더니 갤럭시탭 S6 라이트에서 카드가 폭의 40% 로 너무 작았다)
+     - 내선번호 화면은 틀 안의 흰 카드가 틀의 절반쯤이라, 흰 카드가 화면 폭의 55% 가 되게
+       (틀 기준 40% 는 너무 작고, 65% 는 조금 컸다 · 갤럭시탭 S6 라이트 기준)
+     - 반납 화면은 틀을 좁혀 두고(ws-theme.css) 화면 폭의 95% 까지 키운다
+       (PC 틀 그대로면 1배라 영수증 글씨·버튼이 작았다 → 약 1.3배)
      높이는 아래에서 availH / naturalH 로 따로 묶이므로 화면 밖으로 넘치지 않는다. */
   var KIOSK_WIDTH_RATIO = 0.82;
-  var KIOSK_CARD_RATIO = 0.65;
+  var KIOSK_CARD_RATIO = 0.55;
+  var KIOSK_SCREEN_RATIO = { returnDetails: 0.95 };
   var KIOSK_MAX_SCALE = 1.8;
   var KIOSK_CARD_SELECTOR = { login: '#screen-login .login-frame' };
   function isKiosk() {
     try { return document.body.classList.contains('ws-office-kiosk'); } catch (e) { return false; }
   }
   function kioskCap(availW, naturalW, screenName) {
-    var cap = KIOSK_WIDTH_RATIO * availW / naturalW;
+    var cap = (KIOSK_SCREEN_RATIO[screenName] || KIOSK_WIDTH_RATIO) * availW / naturalW;
     var sel = KIOSK_CARD_SELECTOR[screenName];
     if (sel) {
       var card = document.querySelector(sel);
