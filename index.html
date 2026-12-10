@@ -25246,6 +25246,28 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #return-fo
   margin-inline: 0 !important;
   box-sizing: border-box !important;
 }
+
+/* [2026-12] 행정실 태블릿 다듬기
+   1) 내선번호 키패드: 줄 사이(위아래) 간격만 약 1.5배 (옆 간격 · 버튼 크기는 그대로) */
+html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login #keypadContainer,
+html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login .keypad-grid {
+  row-gap: 13px !important;
+}
+/* 2) 반납 화면: 카드 요약 · 영수증 줄 · 반납 및 제출 버튼의 세로 높이 약 20% (폭 · 글씨는 그대로) */
+html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #screen-return-details .return-summary-compact {
+  min-height: 78px !important;
+  padding-top: 20px !important;
+  padding-bottom: 20px !important;
+}
+html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #screen-return-details .cart-item.receipt-attached-card {
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+}
+html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #screen-return-details #submit-cart-btn {
+  min-height: 65px !important;
+  padding-top: 19px !important;
+  padding-bottom: 19px !important;
+}
 </style>
 
 <script id="ws-auto-fit-controller">
