@@ -16214,6 +16214,7 @@ const CardApp = (function() {
         공통 화면 전환 핵심. 새 화면을 추가할 때 우선 확인.
         ========================================================= */
         showScreenBase: (sid, { immediate = false } = {}) => {
+            if (sid !== 'main') document.body.classList.remove('ws-kiosk-purpose');
             document.body.setAttribute("data-current-screen", sid);
             document.body.style.pointerEvents = 'auto';
             try { document.getElementById('loadingOverlay')?.classList.add('hidden'); } catch(e) {}
@@ -16331,6 +16332,7 @@ const CardApp = (function() {
         잠금 화면 복귀와 로그인 화면 초기화
         ========================================================= */
         showLockScreen: () => {
+            document.body.classList.remove('ws-kiosk-purpose');
             document.body.setAttribute("data-current-screen", "lock");
             document.body.classList.remove('confirmation-result-mode');
             clearTransitionTimers();
@@ -17127,8 +17129,12 @@ const CardApp = (function() {
                 if (kioskPick.mode === 'rent') {
                     const ok = picked && KioskBoard.kindOf(picked) === 'available';
                     if (!ok) {
-                        Swal.fire({ icon: 'info', title: '방금 다른 분이 빌렸어요', text: '다른 카드를 골라 주세요.', confirmButtonText: '확인', heightAuto: false });
+                        // [2026-12] 행정실 태블릿: 확인을 누르면 카드 목록(처음 화면)으로 돌아가 다른 카드를 고른다
+                        Swal.fire({ icon: 'info', title: '방금 다른 분이 빌렸어요', text: '다른 카드를 골라 주세요.', confirmButtonText: '확인', heightAuto: false })
+                            .then(() => { if (OfficeKiosk.isOn()) UIManager.showLockScreen(); });
                     } else {
+                        // [2026-12] 행정실 태블릿: 뒤의 카드 신청 화면은 감추고 사용 목적 창만 보여 준다 (ws-theme.css)
+                        if (OfficeKiosk.isOn()) document.body.classList.add('ws-kiosk-purpose');
                         // 카드 목록이 뜬 뒤, 고른 카드에서 사용 목적 창이 바로 열린다
                         setTimeout(() => {
                             if (state.currentScreen !== 'main') return;
@@ -18481,6 +18487,16 @@ const CardApp = (function() {
                     ev.stopPropagation();
                     CardLogic.openCompanionEditor();
                 });
+                // [2026-12] 행정실 태블릿: 카드에서 날아오는 효과 없이 가운데에 바로 띄우고, 바깥을 눌러도 닫히지 않는다 (닫기는 '취소' 버튼만)
+                if (document.body.classList.contains('ws-kiosk-purpose')) {
+                    overlay.onclick = null;
+                    flyer.classList.add('ws-kiosk-noanim');
+                    flyer.style.borderRadius = '24px';
+                    flyer.classList.remove('flight-shadow-start', 'flight-shadow-close');
+                    flyer.classList.add('flight-shadow-active', 'flipped');
+                    flyer.style.transform = 'translate3d(0, 0, 0) scale(1, 1) rotateY(180deg)';
+                    return;
+                }
                 overlay.onclick = () => CardLogic.closePurposeFlight();
 
                 flyer.offsetHeight;
@@ -18631,6 +18647,12 @@ const CardApp = (function() {
             });
         },
         closePurposeFlight() {
+            // [2026-12] 행정실 태블릿: 취소하면 카드 신청 화면이 아니라 처음 화면(카드 목록)으로
+            if (document.body.classList.contains('ws-kiosk-purpose')) {
+                CardLogic.cleanupPurposeFlight();
+                UIManager.showLockScreen();
+                return;
+            }
             const flyer = CardLogic._flightCard;
             const source = CardLogic._flightSource;
             const overlay = document.getElementById('purpose-flight-overlay');
@@ -25276,6 +25298,26 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #screen-re
   min-height: 65px !important;
   padding-top: 19px !important;
   padding-bottom: 19px !important;
+}
+
+/* [2026-12] 행정실 태블릿 카드 신청: 내선번호 뒤에는 사용 목적 창만 (뒤의 카드 신청 화면은 감춤)
+   login.js 가 ws-kiosk-purpose 를 붙이고, 다른 화면으로 가면 common.js / lock.js 가 뗀다. */
+html body.ws-app.ws-office-kiosk.ws-kiosk-purpose[data-current-screen="main"] #screen-main,
+html body.ws-app.ws-office-kiosk.ws-kiosk-purpose[data-current-screen="main"] #btn-back {
+  visibility: hidden !important;
+}
+/* 날아오는 효과 없이 제자리에서 살짝 나타나기만 */
+.purpose-flying-card.ws-kiosk-noanim,
+.purpose-flying-card.ws-kiosk-noanim * {
+  transition: none !important;
+}
+/* 카드 자체에 opacity 애니메이션을 걸면 3D 가 납작해져 앞면이 거꾸로 보인다 → 안쪽 면(목적 창)에만 건다 */
+.purpose-flying-card.ws-kiosk-noanim .purpose-flight-back {
+  animation: wsKioskPurposeIn .22s ease-out backwards;
+}
+@keyframes wsKioskPurposeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 </style>
 
