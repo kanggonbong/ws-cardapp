@@ -17080,7 +17080,9 @@ const CardApp = (function() {
                 const initial = Utils.esc((names[0] || '?').charAt(0));
                 document.getElementById('main-welcome-message').innerHTML =
                     `<span class="ws-welcome-av" aria-hidden="true">${initial}</span>` +
-                    `<span class="ws-welcome-text"><strong>${names.map(Utils.esc).join(', ')}</strong> 님, 환영합니다</span>`;
+                    `<span class="ws-welcome-text"><strong>${names.map(Utils.esc).join(', ')}</strong> 님, 환영합니다</span>` +
+                    // [2026-12] 번호를 기억한 휴대폰에서만 보인다 (CSS: body.ws-phone-saved)
+                    (PhoneMode.isPhone() ? '<button type="button" class="ws-phone-change ws-phone-change-chip" aria-label="다른 번호로 바꾸기">변경</button>' : '');
             }
 
             // v12.8: 내선번호가 확정되는 즉시, 스캔 애니메이션 시간 동안
@@ -19099,6 +19101,14 @@ const CardApp = (function() {
                 m.className='return-owner-only-message';
                 m.innerHTML=`<strong>${prim}</strong> 님만 반납 가능합니다.`;
                 form.appendChild(m);
+            }
+            // [2026-12] 번호를 기억한 휴대폰: 맨 아래에 '번호 바꾸기' (CSS: body.ws-phone-saved 에서만 보인다)
+            if (PhoneMode.isPhone()) {
+                const savedMe = PhoneMode.getSaved();
+                const pc = document.createElement('p');
+                pc.className = 'ws-phone-change-line';
+                pc.innerHTML = `<b>${Utils.esc(savedMe ? savedMe.name : (state.enteredUsers[0] && state.enteredUsers[0].name) || '')}</b> 선생님이 아니신가요? <button type="button" class="ws-phone-change ws-phone-change-link">번호 바꾸기</button>`;
+                form.appendChild(pc);
             }
             CardLogic.requestRenderReceiptCart();
             UIManager.showScreen('returnDetails');
@@ -21318,6 +21328,14 @@ ${receiptUseTypeHtml}
             if (el && el.parentElement !== document.body) document.body.appendChild(el);
         });
         const phoneUserBtn = document.getElementById('btn-phone-user');
+        /* [2026-12] 번호 바꾸기는 떠 있는 버튼 대신 이름이 나오는 자리에 둔다
+           (카드 고르는 화면: 환영 문구 끝 [변경], 반납 화면: 맨 아래 '번호 바꾸기'). 둘 다 .ws-phone-change */
+        document.addEventListener('click', (e) => {
+            const t = e.target && e.target.closest && e.target.closest('.ws-phone-change');
+            if (!t) return;
+            e.preventDefault();
+            if (phoneUserBtn) phoneUserBtn.click();
+        });
         if (phoneUserBtn) phoneUserBtn.addEventListener('click', async () => {
             const saved = PhoneMode.getSaved();
             const r = await Swal.fire({
@@ -25321,6 +25339,51 @@ html body.ws-app.ws-office-kiosk.ws-kiosk-purpose[data-current-screen="main"] #b
 @keyframes wsKioskPurposeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* [2026-12] 휴대폰 '다른 번호로': 왼쪽 위에 떠서 제목을 가리던 버튼 대신, 이름이 나오는 자리에 둔다 */
+html body.ws-app.ws-phone-saved .ws-phone-user-btn { display: none !important; }
+.ws-phone-change-chip,
+.ws-phone-change-line { display: none; }
+html body.ws-app.ws-phone-saved #main-welcome-message .ws-phone-change-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 2px;
+  padding: 5px 11px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-panel);
+  box-shadow: var(--ui-shadow-sm);
+  color: var(--ui-ink-soft);
+  -webkit-text-fill-color: var(--ui-ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+html body.ws-app.ws-phone-saved #main-welcome-message .ws-phone-change-chip:active { transform: scale(.95); }
+html body.ws-app.ws-phone-saved .ws-phone-change-line {
+  display: block;
+  margin: 14px 0 2px;
+  text-align: center;
+  color: var(--ui-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+html body.ws-app.ws-phone-saved .ws-phone-change-line b { color: var(--ui-ink-soft); font-weight: 800; }
+html body.ws-app.ws-phone-saved .ws-phone-change-link {
+  margin-left: 4px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--ui-accent);
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 </style>
 
