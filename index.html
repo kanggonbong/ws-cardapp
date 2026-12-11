@@ -25248,10 +25248,19 @@ html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #return-fo
 }
 
 /* [2026-12] 행정실 태블릿 다듬기
-   1) 내선번호 키패드: 줄 사이(위아래) 간격만 약 1.5배 (옆 간격 · 버튼 크기는 그대로) */
-html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login #keypadContainer,
-html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login .keypad-grid {
-  row-gap: 13px !important;
+   1) 내선번호 키패드: 위아래 간격을 좌우 간격과 똑같이.
+      원래는 높이를 4줄로 똑같이 나눴는데(한 줄 약 77px) 버튼 최소 높이(약 90px)가 더 커서
+      버튼이 줄 사이 간격을 덮었다. 줄 높이를 버튼에 맞추고(auto) 간격을 좌우와 같은 값으로 둔다. */
+html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login #keypadContainer {
+  grid-template-rows: repeat(4, auto) !important;
+  flex: 0 0 auto !important;
+  row-gap: clamp(5px, 1.1vmin, 14px) !important;
+  column-gap: clamp(5px, 1.1vmin, 14px) !important;
+}
+/* 키패드가 길어진 만큼 버튼판도 늘어나게 (PC 용 최대 높이 520px 에 걸려 '로그인' 버튼이 틀 밖으로 밀리던 것) */
+html body.ws-app.ws-office-kiosk[data-current-screen="login"] #screen-login .keypad-panel {
+  max-height: none !important;
+  flex: 0 0 auto !important;
 }
 /* 2) 반납 화면: 카드 요약 · 영수증 줄 · 반납 및 제출 버튼의 세로 높이 약 20% (폭 · 글씨는 그대로) */
 html body.ws-app.ws-office-kiosk[data-current-screen="returnDetails"] #screen-return-details .return-summary-compact {
