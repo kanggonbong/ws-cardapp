@@ -18411,14 +18411,16 @@ const CardApp = (function() {
                 const scaleY = firstRect.height / targetH;
 
                 const flyer = document.createElement('div');
-                flyer.className = 'purpose-flying-card flight-shadow-start';
+                /* [2026-12] 뒤집기(3D 회전) 대신 '카드가 커지며 목적 창으로' (2D 이동·크기·서서히 나타나기만).
+                   아이폰 사파리는 3D 회전을 다르게 그려서 문제가 생길 수 있어, 모든 기기에서 같은 2D 효과를 쓴다. (ws-theme.css .ws-morph) */
+                flyer.className = 'purpose-flying-card ws-morph flight-shadow-start';
                 flyer.dataset.cardId = card.id;
                 flyer.style.top = `${targetTop}px`;
                 flyer.style.left = `${targetLeft}px`;
                 flyer.style.width = `${targetW}px`;
                 flyer.style.height = `${targetH}px`;
                 flyer.style.borderRadius = radius;
-                flyer.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scaleX}, ${scaleY}) rotateY(0deg)`;
+                flyer.style.transform = `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`;
                 flyer.innerHTML = `
                     <div class="purpose-flying-face purpose-flight-front purpose-flight-radius-inherit ${isOverseas ? 'is-overseas' : ''}">
                         <div class="purpose-flight-card-header">
@@ -18499,7 +18501,7 @@ const CardApp = (function() {
                     flyer.style.borderRadius = '24px';
                     flyer.classList.remove('flight-shadow-start', 'flight-shadow-close');
                     flyer.classList.add('flight-shadow-active', 'flipped');
-                    flyer.style.transform = 'translate3d(0, 0, 0) scale(1, 1) rotateY(180deg)';
+                    flyer.style.transform = 'none';
                     return;
                 }
                 overlay.onclick = () => CardLogic.closePurposeFlight();
@@ -18509,7 +18511,7 @@ const CardApp = (function() {
                     flyer.style.borderRadius = isMobile ? '22px' : '24px';
                     flyer.classList.remove('flight-shadow-start', 'flight-shadow-close');
                     flyer.classList.add('flight-shadow-active');
-                    flyer.style.transform = 'translate3d(0, 0, 0) scale(1, 1) rotateY(180deg)';
+                    flyer.style.transform = 'translate(0, 0) scale(1, 1)';
                     flyer.classList.add('flipped');
                 });
             } catch (err) {
@@ -18688,7 +18690,7 @@ const CardApp = (function() {
                 flyer.style.borderRadius = radius;
                 flyer.classList.remove('flight-shadow-start', 'flight-shadow-active');
                 flyer.classList.add('flight-shadow-close');
-                flyer.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scaleX}, ${scaleY}) rotateY(0deg)`;
+                flyer.style.transform = `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`;
                 setTimeout(() => CardLogic.cleanupPurposeFlight(), 540);
             } catch (err) {
                 CardLogic.cleanupPurposeFlight();
@@ -25384,6 +25386,37 @@ html body.ws-app.ws-phone-saved .ws-phone-change-link {
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+}
+
+/* [2026-12] 목적 창 열기: 뒤집기(3D) 대신 '카드가 커지며 창으로' (모든 기기 공통, 아이폰 사파리 대비)
+   카드 자리에서 가운데로 커지는 동안 카드 앞면은 서서히 사라지고, 다 커질 무렵 목적 창 내용이 나타난다.
+   닫을 때는 거꾸로. 3D 관련 속성(preserve-3d, backface, rotateY)은 모두 끈다. */
+.purpose-flying-card.ws-morph {
+  transform-style: flat !important;
+  -webkit-transform-style: flat !important;
+}
+.purpose-flying-card.ws-morph .purpose-flying-face {
+  -webkit-backface-visibility: visible !important;
+  backface-visibility: visible !important;
+  transform: none !important;
+}
+.purpose-flying-card.ws-morph .purpose-flight-front {
+  z-index: 2;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .26s ease .04s;
+}
+.purpose-flying-card.ws-morph.flipped .purpose-flight-front {
+  opacity: 0;
+}
+/* 흰 바탕은 처음부터 불투명하게 깔아 둔다 (둘 다 반투명해지면 뒤의 카드 목록이 비쳐 보였다).
+   글자·버튼은 원래 있던 .flight-content-fade 로 서서히 나타난다. */
+.purpose-flying-card.ws-morph .purpose-flight-back {
+  z-index: 1;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .purpose-flying-card.ws-morph .purpose-flight-front { transition: none !important; }
 }
 </style>
 
