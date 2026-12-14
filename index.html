@@ -18691,7 +18691,7 @@ const CardApp = (function() {
                 flyer.classList.remove('flight-shadow-start', 'flight-shadow-active');
                 flyer.classList.add('flight-shadow-close');
                 flyer.style.transform = `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`;
-                setTimeout(() => CardLogic.cleanupPurposeFlight(), 540);
+                setTimeout(() => CardLogic.cleanupPurposeFlight(), 320); /* [2026-12] 닫기 0.3초 (ws-theme.css) */
             } catch (err) {
                 CardLogic.cleanupPurposeFlight();
             }
@@ -25417,6 +25417,27 @@ html body.ws-app.ws-phone-saved .ws-phone-change-link {
 }
 @media (prefers-reduced-motion: reduce) {
   .purpose-flying-card.ws-morph .purpose-flight-front { transition: none !important; }
+}
+
+/* [2026-12] 목적 창 속도: 열기 0.52s → 0.45s(살짝), 닫기 0.52s → 0.3s(취소 뒤 다시 누르기까지 텀 줄이기).
+   닫기 정리 타이머는 rent.js closePurposeFlight 의 320ms 와 맞춘다. 행정실 태블릿(ws-kiosk-noanim)은 효과 없음 그대로. */
+.purpose-flying-card.ws-morph:not(.ws-kiosk-noanim) {
+  transition: transform .45s cubic-bezier(.25,1,.5,1), border-radius .45s ease, box-shadow .45s ease !important;
+}
+.purpose-flying-card.ws-morph:not(.ws-kiosk-noanim) .purpose-flight-front {
+  transition: opacity .22s ease .03s !important;
+}
+.purpose-flying-card.ws-morph:not(.ws-kiosk-noanim) .flight-content-fade {
+  transition: opacity .22s ease .15s, transform .22s ease .15s !important;
+}
+.purpose-flying-card.ws-morph.flight-shadow-close:not(.ws-kiosk-noanim) {
+  transition: transform .3s cubic-bezier(.3,0,.2,1), border-radius .3s ease, box-shadow .3s ease !important;
+}
+.purpose-flying-card.ws-morph.flight-shadow-close:not(.ws-kiosk-noanim) .purpose-flight-front {
+  transition: opacity .16s ease !important;
+}
+.purpose-flying-card.ws-morph.flight-shadow-close:not(.ws-kiosk-noanim) .flight-content-fade {
+  transition: opacity .1s ease, transform .1s ease !important;
 }
 </style>
 
