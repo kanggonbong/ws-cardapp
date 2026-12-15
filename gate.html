@@ -227,6 +227,7 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
   <div class="btns">
     <button class="btn primary hide" id="installBtn" type="button"><i class="fa-solid fa-download"></i> 앱 설치하기</button>
     <a class="btn primary hide" id="externalBtn" href="#"><i class="fa-solid fa-arrow-up-right-from-square"></i> <span id="externalLabel">브라우저로 열기</span></a>
+    <a class="btn ghost hide" id="external2Btn" href="#"><i class="fa-solid fa-arrow-up-right-from-square"></i> <span id="external2Label">기본 브라우저로 열기</span></a>
     <button class="btn ghost hide" id="copyBtn" type="button"><i class="fa-regular fa-copy"></i> 주소 복사하기</button>
     <button class="btn ghost hide" id="printBtn" type="button"><i class="fa-solid fa-print"></i> QR 안내문 인쇄하기</button>
     <a class="btn ghost" id="openBtn" href="./index.html"><i class="fa-solid fa-arrow-right"></i> 설치 없이 바로 사용하기</a>
@@ -344,6 +345,35 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
   }
   $('copyBtn').onclick = copyUrl;
 
+  /* ---------- 아이폰: 사파리로 모은다 ----------
+     [2026-12] 안드로이드를 크롬으로 모은 것처럼, 아이폰은 어디서 열렸든(크롬·카카오톡·네이버 앱 등) Safari 순서 하나로.
+     x-safari-https:// 주소는 Safari 를 바로 연다 (Apple 문서에는 없는 방법이라 일부 앱에서는 막힐 수 있음).
+     자동으로 넘기지 않고 설명 + 버튼 (사용자 요청). 눌러도 화면이 그대로면 주소 복사 안내를 띄운다. */
+  function safariFlow(note) {
+    $('externalBtn').href = 'x-safari-' + GATE_URL;
+    $('externalLabel').textContent = 'Safari로 열기';
+    $('externalBtn').querySelector('i').className = 'fa-brands fa-safari';
+    show('externalBtn');
+    setLead('아이폰은 <b>Safari</b>에서 설치해 주세요.');
+    setSteps([
+      '아래 ' + ui('fa-brands fa-safari', 'Safari로 열기') + '를 누르세요.<span class="sub">Safari에서 같은 화면이 다시 열려요.</span>',
+      'Safari에 나오는 순서대로 ' + ui('fa-regular fa-square-plus', '홈 화면에 추가') + '를 하면 끝이에요.'
+    ]);
+    setNote('warn', 'fa-solid fa-circle-info', note);
+    var fallbackNote = 'Safari가 열리지 않으면 아래 <b>주소 복사하기</b>를 누르고, Safari를 직접 열어 주소창에 붙여 넣어 주세요.';
+    $('externalBtn').addEventListener('click', function () {
+      var left = false;
+      var mark = function () { left = true; };
+      document.addEventListener('visibilitychange', function onVis() { if (document.hidden) mark(); document.removeEventListener('visibilitychange', onVis); });
+      window.addEventListener('pagehide', mark, { once: true });
+      setTimeout(function () {
+        if (left || document.hidden) return;
+        setNote('warn', 'fa-solid fa-triangle-exclamation', fallbackNote);
+        show('copyBtn');
+      }, 1800);
+    });
+  }
+
   /* ---------- 안드로이드: 크롬으로 모은다 ----------
      크롬의 '앱 설치'만 진짜 앱처럼 설치돼서(시작 화면·아이콘이 크고 깔끔) 다른 브라우저는 크롬으로 넘긴다.
      크롬이 없는 폰이면 크롬 열기가 실패하면서 ?nochrome=1 로 되돌아오고, 그때만 지금 브라우저로 설치. */
@@ -400,12 +430,20 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
     // 1) 카카오톡 · 네이버 등 앱 안의 브라우저: 여기서는 설치가 안 되므로 바깥 브라우저로
     if (env.inApp) {
       setEnv('fa-solid fa-mobile-screen', env.inApp + ' 앱 안');
-      setNote('warn', 'fa-solid fa-triangle-exclamation', env.inApp + ' 안에서는 설치가 안 돼요. ' + (env.os === 'android' && !noChrome ? 'Chrome으로' : env.kakao ? '브라우저로' : env.os === 'ios' ? 'Safari로' : '다른 브라우저로') + ' 열어 주세요.');
+      if (env.os !== 'ios') setNote('warn', 'fa-solid fa-triangle-exclamation', env.inApp + ' 안에서는 설치가 안 돼요. ' + (env.os === 'android' && !noChrome ? 'Chrome으로' : env.kakao ? '브라우저로' : env.os === 'ios' ? 'Safari로' : '다른 브라우저로') + ' 열어 주세요.');
       if (env.os === 'android' && !noChrome) {
         // 안드로이드는 카카오톡·네이버 등 어디서든 바로 크롬으로 (기본 브라우저를 거치지 않음)
         chromeButton();
         setLead('Chrome에서 설치해 주세요.');
         setSteps(chromeSteps);
+      } else if (env.os === 'ios') {
+        // 아이폰: 카카오톡·네이버 등 어느 앱 안이든 Safari 로 바로
+        safariFlow(env.inApp + ' 안에서는 설치가 안 돼요. Safari로 열어 주세요.');
+        if (env.kakao) {
+          // Safari 버튼이 막힐 때를 대비해 카카오톡의 '기본 브라우저로 열기'도 작게 남긴다
+          $('external2Btn').href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(GATE_URL);
+          show('external2Btn');
+        }
       } else if (env.kakao) {
         // 카카오톡은 안드로이드·아이폰 모두 기본 브라우저로 넘기는 주소가 있다
         var kakaoUrl = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(GATE_URL);
@@ -450,6 +488,11 @@ h1 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.0
          버전은 Safari 의 Version/NN 으로 안다 (아이폰 크롬은 알 수 없어서 '더 보기'가 보이면 누르게) */
       var major = env.safariMajor || 0;
       var isSafari = env.browser === 'safari';
+      if (!isSafari) {
+        // 아이폰 크롬·엣지 등: 순서가 브라우저마다 달라서 Safari 로 모은다
+        safariFlow(label + '에서도 설치할 수 있지만 순서가 달라요. Safari에서 설치하는 게 가장 쉬워요.');
+        return;
+      }
       var shareItem = function (title, how, where) {
         return '<span class="pick-item"><span class="pick-key"><i class="' + SHARE + '"></i></span><span class="pick-txt"><b>' + title + '</b>' + how + '<small>' + where + '</small></span></span>';
       };
